@@ -792,11 +792,14 @@ module Raiha::QUIC
     # that. Its Initials go from then on to that connection ID with the
     # Retry's token, under the Initial keys of it, and what they carried
     # goes again (RFC 9002 "Handling Retry"); the transport parameters of
-    # the server must name the Retry's Source Connection ID. Nil, as the
-    # Retry fills the datagram.
+    # the server must name the Retry's Source Connection ID. The Retry is of
+    # the version the attempt started in; one of another is ignored (RFC
+    # 9369 "Compatible Negotiation Requirements"). Nil, as the Retry fills
+    # the datagram.
     private def take_retry(packet, length, now)
       odcid = @original_destination_connection_id
-      unless @role == :client && @retry_source_connection_id.nil? && @peer_source_connection_id.nil? && odcid &&
+      unless @role == :client && packet.version == @negotiation.chosen && @retry_source_connection_id.nil? &&
+          @peer_source_connection_id.nil? && odcid &&
           packet.dcid == @source_connection_id && packet.scid != @destination_connection_id && packet.authentic?(odcid)
         return dropped(:general, length, now)
       end

@@ -141,6 +141,18 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
     assert_equal ["r".b * 8, "t".b], [header.dcid, header.token]
   end
 
+  # RFC 9369 "Compatible Negotiation Requirements": a client ignores a
+  # Retry of any version but the one it started in, though it supports it.
+  def test_a_retry_of_another_version
+    client = client_connection(config: QUIC::Config.new(versions: [QUIC::Version::V1, QUIC::Version::V2]))
+    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
+    assert_equal QUIC::Version::V1, first.version
+    other = QUIC::Wire::Retry.new(version: QUIC::Version::V2, dcid: first.scid, scid: "r".b * 8, token: "t".b)
+    client.receive(other.seal(first.dcid), from: SERVER, now: 0.01)
+    header, = next_initial(client, now: 0.01)
+    assert_equal [first.dcid, "".b], [header.dcid, header.token]
+  end
+
   def test_no_retry_after_the_server_answered
     client = client_connection
     server = server_connection
