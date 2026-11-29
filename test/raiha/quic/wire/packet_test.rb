@@ -72,6 +72,14 @@ class RaihaQUICWirePacketTest < Minitest::Test
     assert_equal [1, 21], [short.number_offset, short.end_offset]
   end
 
+  # A long header packet of a version the endpoint is not configured with
+  # reads as one of a version not supported, even one this library knows.
+  def test_parse_reads_only_the_versions_given
+    unsupported = Wire::Packet.parse(V::ClientInitial::PACKET, dcid_length: 8, versions: [])
+    assert_equal Wire::UnsupportedVersion.new(version: V1.number, dcid: V::Keys::DCID, scid: "".b), unsupported
+    assert_instance_of Wire::Packet::Parsed, Wire::Packet.parse(V::ClientInitial::PACKET, dcid_length: 8, versions: [V1])
+  end
+
   # A long header packet ends where its Length field says; the next one
   # starts there.
   def test_parse_coalesced_packets

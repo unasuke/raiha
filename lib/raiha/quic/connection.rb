@@ -750,7 +750,7 @@ module Raiha::QUIC
     # it. So is a packet of a version not supported. A Retry or a Version
     # Negotiation packet, which fill the datagram, a client may take.
     private def parse_packet(datagram, offset, now)
-      packet = Wire::Packet.parse(datagram, offset:, dcid_length: @source_connection_id.bytesize)
+      packet = Wire::Packet.parse(datagram, offset:, dcid_length: @source_connection_id.bytesize, versions: @config.versions)
       case packet
       when Wire::Packet::Parsed then packet
       when Wire::Retry then take_retry(packet, datagram.bytesize - offset, now)

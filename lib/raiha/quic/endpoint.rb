@@ -121,14 +121,14 @@ module Raiha::QUIC
 
       # Starts reading the ClientHello, from the datagrams kept so far.
       # `time` is the wall clock; short header packets have connection IDs
-      # of `dcid_length` bytes.
-      def admit(time:, dcid_length:, now:)
+      # of `dcid_length` bytes, and long header ones are read in `versions`.
+      def admit(time:, dcid_length:, versions:, now:)
         @acceptor = Raiha::TLS::Handshake::Acceptor.new
         keys = Crypto::Initial.derive(dcid: @destination_connection_id, version: @version)
         @keys = keys.client
         @server_keys = keys.server
         @space = Recovery::PacketNumberSpace.new(:initial)
-        @datagrams.each { |datagram, _, _, ecn| read(datagram, time:, dcid_length:, ecn:, now:) }
+        @datagrams.each { |datagram, _, _, ecn| read(datagram, time:, dcid_length:, versions:, ecn:, now:) }
       end
 
       # The server's connection ID is `connection_id` from now on, which the
@@ -175,14 +175,14 @@ module Raiha::QUIC
       # connection, which reads them all again, is to judge them. The
       # packets are those to the client's first connection ID, or to the
       # server's, once an ACK has gone.
-      def read(datagram, time:, dcid_length:, ecn:, now:)
+      def read(datagram, time:, dcid_length:, versions:, ecn:, now:)
         acceptor = @acceptor or return
         keys = @keys or return
         space = @space or return
         return if acceptor.accepted
         offset = 0
         while offset < datagram.bytesize && !failed?
-          packet = parse(datagram, offset, dcid_length) or break
+          packet = parse(datagram, offset, dcid_length, versions) or break
           offset = packet.end_offset
           next unless packet.header.type == :initial
           next unless packet.header.dcid == @destination_connection_id || packet.header.dcid == @server_connection_id
@@ -242,8 +242,8 @@ module Raiha::QUIC
       # The packet at `offset` in `datagram`; nil when there is none, or its
       # header does not read, which ends the datagram as anyone could have
       # sent it.
-      private def parse(datagram, offset, dcid_length)
-        packet = Wire::Packet.parse(datagram, offset:, dcid_length:)
+      private def parse(datagram, offset, dcid_length, versions)
+        packet = Wire::Packet.parse(datagram, offset:, dcid_length:, versions:)
         packet if packet.is_a?(Wire::Packet::Parsed)
       rescue Wire::Malformed
         nil
@@ -358,7 +358,7 @@ module Raiha::QUIC
     # the peer sends raises. A datagram another worker handed on is
     # `forwarded`, and is not handed on again.
     def receive(datagram, from:, to: nil, ecn: :not_ect, now:, forwarded: false)
-      packet = Wire::Packet.parse(datagram, dcid_length: @config.connection_id_length)
+      packet = Wire::Packet.parse(datagram, dcid_length: @config.connection_id_length, versions: @config.versions)
       case packet
       when Wire::Packet::Parsed then route(packet.header, datagram, from:, to:, ecn:, now:, forwarded:)
       when Wire::UnsupportedVersion
@@ -413,7 +413,7 @@ module Raiha::QUIC
     def admit(handle, now:)
       pending!(handle)
       raise Error::StateError, "the offer is admitted already" if handle.admitted?
-      handle.admit(time: wall_clock(now), dcid_length: @config.connection_id_length, now:)
+      handle.admit(time: wall_clock(now), dcid_length: @config.connection_id_length, versions: @config.versions, now:)
       acknowledge(handle, now)
       client_hello(handle)
     end
@@ -516,7 +516,7 @@ module Raiha::QUIC
           return dropped
         end
         return nil unless handle.admitted?
-        handle.read(datagram, time: wall_clock(now), dcid_length: @config.connection_id_length, ecn:, now:)
+        handle.read(datagram, time: wall_clock(now), dcid_length: @config.connection_id_length, versions: @config.versions, ecn:, now:)
         acknowledge(handle, now)
         return client_hello(handle)
       end

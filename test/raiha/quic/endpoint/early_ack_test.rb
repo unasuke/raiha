@@ -131,7 +131,7 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
       original_destination_connection_id: first, retry_source_connection_id: nil, expires_at: 3.0, address_validated: false)
     give = lambda do |datagram|
       handle.keep(datagram, from: CLIENT, to: nil, ecn: :not_ect)
-      handle.admitted? ? handle.read(datagram, time: NOW, dcid_length: 8, ecn: :not_ect, now: 0.0) : handle.admit(time: NOW, dcid_length: 8, now: 0.0)
+      handle.admitted? ? handle.read(datagram, time: NOW, dcid_length: 8, versions: QUIC::Version::SUPPORTED, ecn: :not_ect, now: 0.0) : handle.admit(time: NOW, dcid_length: 8, versions: QUIC::Version::SUPPORTED, now: 0.0)
       handle.choose_connection_id("s".b * 8) unless handle.server_connection_id
       handle.acknowledgment(now: 0.0)
     end
