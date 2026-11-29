@@ -75,6 +75,7 @@ module Raiha::QUIC
 
     def transport_parameters: (initial_source_connection_id: String, ?original_destination_connection_id: String?,
                                ?retry_source_connection_id: String?, ?stateless_reset_token: String?,
-                               ?preferred_address: TransportParameters::PreferredAddress?) -> TransportParameters
+                               ?preferred_address: TransportParameters::PreferredAddress?,
+                               ?version_information: TransportParameters::VersionInformation?) -> TransportParameters
   end
 end

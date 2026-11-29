@@ -1,0 +1,27 @@
+module Raiha::QUIC
+  class Negotiation < Data
+    attr_reader role: :client | :server
+    attr_reader versions: Array[Version]
+    attr_reader original: Version
+    attr_reader chosen: Version
+    attr_reader negotiated: Version?
+    attr_reader available: Array[Integer]
+    attr_reader reacted: bool
+
+    def self.new: (role: :client | :server, versions: Array[Version], original: Version, chosen: Version, negotiated: Version?, available: Array[Integer],
+                   reacted: bool) -> instance
+                | (:client | :server role, Array[Version] versions, Version original, Version chosen, Version? negotiated, Array[Integer] available,
+                   bool reacted) -> instance
+    def initialize: (role: :client | :server, versions: Array[Version], original: Version, chosen: Version, negotiated: Version?, available: Array[Integer],
+                     reacted: bool) -> void
+    def self.client: (versions: Array[Version], chosen: Version) -> Negotiation
+    def self.server: (versions: Array[Version], original: Version, negotiated: Version) -> Negotiation
+
+    def current: () -> Version
+    def information: () -> TransportParameters::VersionInformation
+    def check: (TransportParameters::VersionInformation? information) -> Violation?
+
+    private def server_check: (TransportParameters::VersionInformation? information) -> String?
+    private def client_check: (TransportParameters::VersionInformation? information) -> String?
+  end
+end

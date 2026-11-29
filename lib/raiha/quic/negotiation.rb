@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+module Raiha::QUIC
+  # Where the negotiation of a connection's version stands (RFC 9368), as a
+  # value the connection replaces as it changes. `versions` are those the
+  # endpoint is configured with, in its order of preference. `original` is
+  # the Original Version: a client's first attempt, or the version of the
+  # client's Initial at a server. `chosen` is the version the attempt
+  # started in, and `negotiated` the Negotiated Version once known, nil
+  # until a client learns it. `available` are the numbers of the Available
+  # Versions this end sends, reserved ones among them. `reacted` is whether
+  # a client reacted to a Version Negotiation packet.
+  class Negotiation < Data.define(:role, :versions, :original, :chosen, :negotiated, :available, :reacted)
+    # A client's first attempt, in `chosen`.
+    def self.client(versions:, chosen:)
+      new(role: :client, versions:, original: chosen, chosen:, negotiated: nil, available: [chosen.number].freeze, reacted: false)
+    end
+
+    # A server's connection, which the client started in `original` and the
+    # server chose `negotiated` for.
+    def self.server(versions:, original:, negotiated:)
+      new(role: :server, versions:, original:, chosen: original, negotiated:, available: versions.map(&:number).freeze, reacted: false)
+    end
+
+    # The version in use.
+    def current = negotiated || chosen
+
+    # The version information this end sends: a client's Chosen Version is
+    # the one its attempt started in, a server's the Negotiated Version.
+    def information
+      TransportParameters::VersionInformation.new(chosen: role == :client ? chosen.number : current.number, available:)
+    end
+
+    # A Violation of VERSION_NEGOTIATION_ERROR when the peer's version
+    # information `information` (nil when it sent none) shows a downgrade
+    # (RFC 9368 "Version Downgrade Prevention"), nil when it does not.
+    def check(information)
+      reason = role == :server ? server_check(information) : client_check(information)
+      Violation.new(reason, code: ErrorCode::VERSION_NEGOTIATION_ERROR, frame_type: CryptoStream::FRAME_TYPE) if reason
+    end
+
+    # A server closes when the client's Chosen Version is not the version
+    # its Initial came in. A client that sends none may be one of version 1
+    # alone; one of another version breaks RFC 9369, which requires it.
+    private def server_check(information)
+      if information.nil?
+        format("no version_information in version 0x%08x", original.number) unless original == Version::V1
+      elsif information.chosen != original.number
+        format("the client's chosen version 0x%08x is not 0x%08x, the version its Initial came in", information.chosen, original.number)
+      end
+    end
+
+    # A client closes when the server's Chosen Version is not the version in
+    # use, or not one it offered. A server that switched versions supports
+    # RFC 9368, and one that sends no version information did not.
+    private def client_check(information)
+      if information.nil?
+        format("no version_information from a server that switched to 0x%08x", current.number) if current != chosen
+      elsif information.chosen != current.number
+        format("the server's chosen version 0x%08x is not 0x%08x, the version in use", information.chosen, current.number)
+      elsif !available.include?(information.chosen)
+        format("the server's chosen version 0x%08x is none of those offered", information.chosen)
+      end
+    end
+  end
+end

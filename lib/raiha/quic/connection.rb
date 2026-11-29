@@ -161,7 +161,9 @@ module Raiha::QUIC
       @role = role
       @config = config
       @random = random
-      @version = config.versions.fetch(0)
+      version = config.versions.fetch(0)
+      @negotiation = role == :client ? Negotiation.client(versions: config.versions, chosen: version) :
+        Negotiation.server(versions: config.versions, original: version, negotiated: version)
       @created_at = now
       @time = time
       @tracer = tracer
@@ -186,7 +188,7 @@ module Raiha::QUIC
       @streams = Streams.new(role:, config:, events: @events, now:, tracer:)
       @datagrams = Datagrams.new(config:, events: @events)
       @kept = KeptPackets.new
-      @protection = PacketProtection.new(role:, version: @version) { |phase| keys_updated(phase) }
+      @protection = PacketProtection.new(role:, version: @negotiation.current) { |phase| keys_updated(phase) }
       @source_connection_id = source_connection_id || random.bytes(config.connection_id_length).b
       # The Destination Connection ID of the last 1-RTT packet that came on
       # the path in use, at first the one the handshake's packets came to: a
@@ -261,7 +263,8 @@ module Raiha::QUIC
         @destination_connection_id = random.bytes(INITIAL_DCID_LENGTH).b
         @original_destination_connection_id = @destination_connection_id
         @protection.install_initial(@destination_connection_id)
-        parameters = config.transport_parameters(initial_source_connection_id: @source_connection_id)
+        parameters = config.transport_parameters(initial_source_connection_id: @source_connection_id,
+          version_information: @negotiation.information)
         @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
         @binding = start.call(self, parameters)
       else
@@ -607,6 +610,7 @@ module Raiha::QUIC
     def peer_transport_parameters(data)
       parameters = TransportParameters.decode(data, sender: @role == :client ? :server : :client)
       authenticate_connection_ids(parameters)
+      violation = @negotiation.check(parameters.version_information) and raise violation
       check_zero_rtt_limits(parameters)
       @peer_ids = PeerConnectionIDs.new(@destination_connection_id, stateless_reset_token: parameters.stateless_reset_token,
         limit: @config.active_connection_id_limit, preferred_address: parameters.preferred_address)
@@ -651,7 +655,7 @@ module Raiha::QUIC
         @tracer.tls_trace(Raiha::TLS::Trace::TicketIgnored.new(reason: :too_many_tickets)) if @tracer.respond_to?(:tls_trace) # steep:ignore
       end
       @events << Event::SessionTicket.new(session: Session.new(tls: tls_session, transport_parameters: parameters.remembered,
-        alpn: tls_session.alpn, version: @version.number))
+        alpn: tls_session.alpn, version: @negotiation.current.number))
     end
 
     # Recovery::Duty::_Owner
@@ -770,7 +774,7 @@ module Raiha::QUIC
     private def take_version_negotiation(packet, length, now)
       unless @role == :client && @peer_source_connection_id.nil? && @retry_source_connection_id.nil? &&
           packet.dcid == @source_connection_id && packet.scid == @original_destination_connection_id &&
-          !packet.versions.include?(@version.number)
+          !packet.versions.include?(@negotiation.original.number)
         return dropped(:general, length, now)
       end
       reason = "the server takes none of the versions offered, but #{packet.versions.map { |version| format("0x%08x", version) }.join(", ")}"
@@ -937,7 +941,7 @@ module Raiha::QUIC
     # Destination Connection ID; nil for any other packet.
     private def first_initial_keys(header)
       return nil unless header.is_a?(Wire::LongHeader) && header.type == :initial
-      Crypto::Initial.derive(dcid: header.dcid, version: @version).client
+      Crypto::Initial.derive(dcid: header.dcid, version: @negotiation.original).client
     end
 
     # The peer's ID this end sends with from now on: the tracer hears when
@@ -961,7 +965,8 @@ module Raiha::QUIC
       @original_destination_connection_id ||= header.dcid
       parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
         original_destination_connection_id: @original_destination_connection_id, retry_source_connection_id: @retry_source_connection_id,
-        stateless_reset_token: @stateless_reset_token, preferred_address: @issued.preferred_address(@config.preferred_address))
+        stateless_reset_token: @stateless_reset_token, preferred_address: @issued.preferred_address(@config.preferred_address),
+        version_information: @negotiation.information)
       @tracer.parameters_set(owner: :local, parameters:, now: @now) if @tracer # steep:ignore
       @binding = @start_binding.call(self, parameters)
     end
@@ -1625,7 +1630,7 @@ module Raiha::QUIC
     private def give_new_token(now)
       tokens = @tokens or return
       remote = @path.remote or return
-      @new_token = tokens.mint(remote, version: @version.number, now:)
+      @new_token = tokens.mint(remote, version: @negotiation.current.number, now:)
       @new_token_due = true
     end
 
@@ -1849,8 +1854,8 @@ module Raiha::QUIC
       case level
       when :one_rtt then Wire::ShortHeader.new(dcid: @destination_connection_id, key_phase: @protection.key_phase_bit)
       when :initial
-        Wire::LongHeader.new(type: level, version: @version, dcid: @destination_connection_id, scid: @source_connection_id, token: @token)
-      else Wire::LongHeader.new(type: level, version: @version, dcid: @destination_connection_id, scid: @source_connection_id)
+        Wire::LongHeader.new(type: level, version: @negotiation.current, dcid: @destination_connection_id, scid: @source_connection_id, token: @token)
+      else Wire::LongHeader.new(type: level, version: @negotiation.current, dcid: @destination_connection_id, scid: @source_connection_id)
       end
     end
 

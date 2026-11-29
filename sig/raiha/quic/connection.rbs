@@ -47,7 +47,7 @@ module Raiha::QUIC
     end
 
     @config: Config
-    @version: Version
+    @negotiation: Negotiation
     @created_at: Float
     @time: Time
     @tracer: _Tracer?

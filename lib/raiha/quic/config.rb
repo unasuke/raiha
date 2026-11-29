@@ -182,15 +182,16 @@ module Raiha::QUIC
     end
 
     # The transport parameters a connection with these settings sends, with
-    # its connection IDs and, for a server, its token and preferred address.
+    # its connection IDs, its version information (RFC 9368) and, for a
+    # server, its token and preferred address.
     def transport_parameters(
       initial_source_connection_id:, original_destination_connection_id: nil, retry_source_connection_id: nil,
-      stateless_reset_token: nil, preferred_address: nil
+      stateless_reset_token: nil, preferred_address: nil, version_information: nil
     )
       parameters = to_h.slice(*TRANSPORT_PARAMETERS).merge(max_datagram_frame_size: max_datagram_frame_size || 0)
       TransportParameters.new(
         **parameters, initial_source_connection_id:, original_destination_connection_id:, retry_source_connection_id:,
-        stateless_reset_token:, preferred_address:
+        stateless_reset_token:, preferred_address:, version_information:
       )
     end
   end
