@@ -171,7 +171,7 @@ module Raiha::Runtime
 
       def tickets: () -> Array[Raiha::QUIC::Session]
 
-      def tokens: () -> Array[String]
+      def tokens: () -> Array[Raiha::QUIC::Token]
 
       def attach: (_Protocol protocol, ?close_code: Integer) -> void
 
@@ -360,14 +360,14 @@ module Raiha::Runtime
 
       def self.connect: [T] (String host, Integer port, config: Raiha::QUIC::Config, tls_config: Raiha::TLS::Config, keyring: Raiha::TLS::Keyring,
                              ?server_name: String, ?connect_timeout: Float | Integer, ?qlog_dir: String?,
-                             ?session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil, ?token: String?, ?early_data: bool,
+                             ?session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil, ?token: Raiha::QUIC::Token?, ?early_data: bool,
                              ?max_threads: Integer) { (Session session) -> T } -> T
 
       def initialize: (config: Raiha::QUIC::Config, tls_config: Raiha::TLS::Config, keyring: Raiha::TLS::Keyring,
                        ?connect_timeout: Float | Integer, ?qlog_dir: String?, ?max_threads: Integer) -> void
 
       def connect: [T] (String host, Integer port, ?server_name: String, ?session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil,
-                        ?token: String?, ?early_data: bool) { (Session session) -> T } -> T
+                        ?token: Raiha::QUIC::Token?, ?early_data: bool) { (Session session) -> T } -> T
 
       def route: (Raiha::QUIC::Route::t route, Float now) -> nil
 
@@ -384,7 +384,7 @@ module Raiha::Runtime
       private def resolve: (String host, Integer port) -> Array[UDP::address]
 
       private def attempt: (UDP::address address, String server_name, session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil,
-                            token: String?, early_data: bool) -> [Driver, Session]
+                            token: Raiha::QUIC::Token?, early_data: bool) -> [Driver, Session]
     end
 
     module HTTP3

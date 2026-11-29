@@ -40,9 +40,9 @@ module Raiha::QUIC
     class ZeroRttRejected < Data.define(:reason)
     end
 
-    # A token the server gave in a NEW_TOKEN frame, for the Initials of a
-    # later connection to it (Endpoint#connect(token:)); keeping it is the
-    # application's.
+    # A token the server gave in a NEW_TOKEN frame, a QUIC::Token of the
+    # version the connection is in, for the Initials of a later connection
+    # to it (Endpoint#connect(token:)); keeping it is the application's.
     class NewToken < Data.define(:token)
     end
 

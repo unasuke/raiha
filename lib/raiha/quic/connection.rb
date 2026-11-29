@@ -93,9 +93,11 @@ module Raiha::QUIC
     # A client connection to `remote` ([host, port]), with its first
     # Initial packet waiting to be sent. `tls_config` has the QUIC profile.
     # The connection's Source Connection ID is `source_connection_id`, which
-    # an Endpoint routes by, or one of its own. `token` is one a server gave
-    # in a NEW_TOKEN frame, which the Initials carry until a Retry's takes
-    # its place (RFC 9000 "Address Validation for Future Connections").
+    # an Endpoint routes by, or one of its own. `token` is a QUIC::Token a
+    # server gave in a NEW_TOKEN frame, which the Initials carry until a
+    # Retry's takes its place (RFC 9000 "Address Validation for Future
+    # Connections"), when it is of the version the connection starts in;
+    # the tracer hears of one that is not.
     # `session` is a QUIC::Session to resume, offered if TLS still may. The
     # connection starts in the session's version when `config` has it, and
     # in the first of `config.versions` otherwise, without the session,
@@ -109,7 +111,7 @@ module Raiha::QUIC
     # of each path the connection has, for a stateless reset to find it.
     def self.client(config:, tls_config:, keyring:, server_name:, remote:, time:, now:, tracer: nil, keylog: nil, source_connection_id: nil,
       token: nil, session: nil, early_data: false, issuer: nil, peers: nil)
-      raise ArgumentError, "a token is a String of one byte or more" unless token.nil? || (token.is_a?(String) && !token.empty?)
+      raise ArgumentError, "token must be a QUIC::Token" unless token.nil? || token.is_a?(Token)
       raise ArgumentError, "session must be a QUIC::Session" unless session.nil? || session.is_a?(Session)
       raise ArgumentError, "early_data must be true or false" unless early_data == true || early_data == false
       version = config.versions.find { |candidate| candidate.number == session&.version }
@@ -118,8 +120,12 @@ module Raiha::QUIC
         session = nil
       end
       version ||= config.versions.fetch(0)
+      if token && token.version != version.number
+        tracer.token_ignored(reason: :version_mismatch, now:) if tracer
+        token = nil
+      end
       zero_rtt = early_data && !session.nil?
-      new(role: :client, config:, now:, time:, remote:, tracer:, random: keyring.random, version:, source_connection_id:, token:,
+      new(role: :client, config:, now:, time:, remote:, tracer:, random: keyring.random, version:, source_connection_id:, token: token&.value,
         session:, issuer:, peers:) do |connection, parameters|
         TLSBinding.client(connection:, config: tls_config, keyring:, server_name:, transport_parameters: parameters, time:, tracer:, keylog:,
           session: session&.tls, early_data: zero_rtt)
@@ -1010,7 +1016,7 @@ module Raiha::QUIC
       # client passes the token on for a later connection.
       when Wire::Frame::NewToken
         raise Violation.new("NEW_TOKEN from a client", frame_type: 0x07) if @role == :server
-        @events << Event::NewToken.new(token: frame.token)
+        @events << Event::NewToken.new(token: Token.new(value: frame.token, version: @negotiation.current.number))
       when Wire::Frame::Stream
         @streams.receive_stream(frame, now:)
         @early_data_streams << frame.stream_id if level == :zero_rtt

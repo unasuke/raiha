@@ -1,5 +1,6 @@
 require "test_helper"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # RFC 9000 "Address Validation Using Retry Packets", as a client takes a
 # Retry from a server's Endpoint.
@@ -71,15 +72,26 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   # Retry's takes its place (RFC 9000 "Address Validation for Future
   # Connections").
   def test_a_token_from_new_token
-    token = "\x01".b + "t".b * 40
+    token = QUIC::Token.new(value: "\x01".b + "t".b * 40, version: QUIC::Version::V1.number)
     header, = next_initial(client_connection(token:), now: 0.0)
-    assert_equal token, header.token
+    assert_equal token.value, header.token
     # A server that does not take it sends a Retry, whose token the client
     # carries then.
     client = client_connection(token:)
     exchange(client, endpoint)
     assert client.handshake_complete?
-    assert_raises(ArgumentError) { client_connection(token: "".b) }
+    assert_raises(ArgumentError) { client_connection(token: token.value) }
+  end
+
+  # RFC 9369 "TLS Resumption and NEW_TOKEN Tokens": a token of another
+  # version than the one the connection starts in is not used, and the
+  # tracer hears of it.
+  def test_a_token_of_another_version
+    tracer = QUICRecovery::RecordingTracer.new
+    token = QUIC::Token.new(value: "\x01".b + "t".b * 40, version: QUIC::Version::V2.number)
+    header, = next_initial(client_connection(token:, tracer:), now: 0.0)
+    assert_equal "".b, header.token
+    assert_equal [{ reason: :version_mismatch, now: 0.0 }], tracer.of(:token_ignored)
   end
 
   KEY = "\x07".b * 32
@@ -88,6 +100,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   # retry_token_key is KEY.
   def route_with(token)
     endpoint = QUIC::Endpoint.server(config: QUIC::Config.new(retry_token_key: KEY), random: Random.new(3), time: NOW, now: 0.0)
+    token = QUIC::Token.new(value: token, version: QUIC::Version::V1.number) if token.is_a?(String)
     endpoint.receive(client_connection(token:).transmits(now: 0.0).first.payload, from: CLIENT, to: SERVER, now: 0.0)
   end
 
@@ -123,6 +136,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
     end
     tokens = [].tap { |all| client.each_event { |e| all << e.token if e.is_a?(QUIC::Event::NewToken) } }
     assert_equal 1, tokens.size
+    assert_equal QUIC::Version::V1.number, tokens.first.version
     assert_equal true, route_with(tokens.first).address_validated
   end
 

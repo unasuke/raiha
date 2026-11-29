@@ -250,7 +250,7 @@ class RaihaRuntimeSessionTest < Minitest::Test
   def test_the_newest_tickets_and_tokens_are_kept
     count = Runtime::Session::MAX_HELD + 2
     sessions = Array.new(count) { QUIC::Session.new(tls: nil, transport_parameters: nil, alpn: nil, version: _1) }
-    tokens = Array.new(count) { "token#{_1}" }
+    tokens = Array.new(count) { QUIC::Token.new(value: "token#{_1}", version: 1) }
     events = sessions.map { QUIC::Event::SessionTicket.new(session: _1) } + tokens.map { QUIC::Event::NewToken.new(token: _1) }
     tracer = Recorder.new
     session = Runtime::Session.new(Events.new(events), nil, role: :client, tracer:)

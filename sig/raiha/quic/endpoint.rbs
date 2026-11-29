@@ -135,7 +135,7 @@ module Raiha::QUIC
     def initialize: (role: :client | :server, config: Config, random: Crypto::_Random, time: Time, now: Float, connection_ids: _ConnectionIDs) -> void
     def receive: (String datagram, from: address, ?to: address?, ?ecn: ecn | :ce, now: Float, ?forwarded: bool) -> Route::t?
     def connect: (tls_config: ::Raiha::TLS::Config, keyring: ::Raiha::TLS::Keyring, server_name: String, remote: address, now: Float,
-                  ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?, ?token: String?,
+                  ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?, ?token: Token?,
                   ?session: Session?, ?early_data: bool) -> Connection
     def each_transmit: (now: Float) { (Transmit) -> void } -> void
     def next_timeout: () -> Float?

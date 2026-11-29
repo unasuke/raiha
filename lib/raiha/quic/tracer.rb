@@ -108,5 +108,11 @@ module Raiha::QUIC
     # is of the version of the connection it came on (RFC 9369 "TLS
     # Resumption and NEW_TOKEN Tokens"). No qlog event has it.
     def session_ignored(reason:, now:) = nil
+
+    # A client's token of NEW_TOKEN went unused for `reason`,
+    # :version_mismatch when it is of another version than the one the
+    # connection starts in (RFC 9369 "TLS Resumption and NEW_TOKEN Tokens").
+    # No qlog event has it.
+    def token_ignored(reason:, now:) = nil
   end
 end

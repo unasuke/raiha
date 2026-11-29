@@ -111,7 +111,7 @@ module Raiha::QUIC
 
     def self.client: (config: Config, tls_config: ::Raiha::TLS::Config, keyring: ::Raiha::TLS::Keyring, server_name: String,
                       remote: address, time: Time, now: Float, ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?,
-                      ?source_connection_id: String?, ?token: String?, ?session: Session?, ?early_data: bool, ?issuer: _Issuer?, ?peers: _Peers?) -> Connection
+                      ?source_connection_id: String?, ?token: Token?, ?session: Session?, ?early_data: bool, ?issuer: _Issuer?, ?peers: _Peers?) -> Connection
     def self.server: (config: Config, tls_config: ::Raiha::TLS::Config, keyring: ::Raiha::TLS::Keyring, time: Time, now: Float,
                       ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?, ?client_hello: ::Raiha::TLS::Handshake::Accepted?,
                       ?original_destination_connection_id: String?, ?retry_source_connection_id: String?, ?address_validated: bool,
