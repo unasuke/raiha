@@ -1,5 +1,6 @@
 require "test_helper"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # 0-RTT over QUIC: a client given a session and early_data: true sends what
 # its streams carry before the handshake completes in 0-RTT packets, to the
@@ -124,6 +125,34 @@ class RaihaQUICZeroRTTTest < Minitest::Test
     server = server()
     client.transmits(now: LATER).each { |transmit| server.receive(transmit.payload, from: CLIENT, now: LATER) }
     assert_empty server.readable_streams.to_a
+  end
+
+  # RFC 9369 "TLS Resumption and NEW_TOKEN Tokens": a session of a version
+  # the client is not configured with is not offered at all, and the tracer
+  # hears of it; the connection starts in the first version configured,
+  # with a full handshake.
+  def test_a_session_of_another_version_goes_unused
+    tracer = QUICRecovery::RecordingTracer.new
+    client = client(session: session.with(version: QUIC::Version::V2.number), early_data: true, tracer:)
+    assert_equal [{ reason: :version_mismatch, now: LATER }], tracer.of(:session_ignored)
+    first = QUIC::Wire::Packet.parse(client.transmits(now: LATER).first.payload, dcid_length: 8, versions: QUIC::Version::SUPPORTED)
+    assert_equal QUIC::Version::V1, first.header.version
+    client = client(session: session.with(version: QUIC::Version::V2.number))
+    server = server()
+    exchange(client, server, now: LATER)
+    refute events(client).grep(QUIC::Event::Connected).first.handshake.resumed
+  end
+
+  # A session of a version the client is configured with, though not the
+  # first, starts the connection in that version.
+  def test_a_session_starts_in_its_version
+    tracer = QUICRecovery::RecordingTracer.new
+    config = QUIC::Config.new(versions: [QUIC::Version::V1, QUIC::Version::V2])
+    client = client(config:, session: session.with(version: QUIC::Version::V2.number), early_data: true, tracer:)
+    assert_empty tracer.of(:session_ignored)
+    assert_equal :pending, client.zero_rtt_state
+    first = QUIC::Wire::Packet.parse(client.transmits(now: LATER).first.payload, dcid_length: 8, versions: QUIC::Version::SUPPORTED)
+    assert_equal QUIC::Version::V2, first.header.version
   end
 
   # A rejected 0-RTT rolls the client back (RFC 9001 "Accepting and

@@ -120,7 +120,7 @@ module Raiha::QUIC
                       ?early_acks: Array[EarlyAck]) -> Connection
 
     def initialize: (role: :client | :server, config: Config, now: Float, time: Time, remote: address?, tracer: _Tracer?,
-                     random: ::Raiha::TLS::Keyring::_Random, ?original_destination_connection_id: String?,
+                     random: ::Raiha::TLS::Keyring::_Random, version: Version, ?original_destination_connection_id: String?,
                      ?retry_source_connection_id: String?, ?address_validated: bool, ?source_connection_id: String?,
                      ?stateless_reset_token: String?, ?token: String?,
                      ?new_token: String?, ?session: Session?, ?issuer: _Issuer?, ?peers: _Peers?, ?tokens: _Tokens?,

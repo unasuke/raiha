@@ -102,5 +102,11 @@ module Raiha::QUIC
     # and :migration_started, :migration_complete and :migration_abandoned
     # as the connection moves to one.
     def migration_state_updated(state:, local:, remote:, now:) = nil
+
+    # A client's session to resume went unused for `reason`, :version_mismatch
+    # when its version is not one the client is configured with: a ticket
+    # is of the version of the connection it came on (RFC 9369 "TLS
+    # Resumption and NEW_TOKEN Tokens"). No qlog event has it.
+    def session_ignored(reason:, now:) = nil
   end
 end

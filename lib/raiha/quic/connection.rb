@@ -96,9 +96,12 @@ module Raiha::QUIC
     # an Endpoint routes by, or one of its own. `token` is one a server gave
     # in a NEW_TOKEN frame, which the Initials carry until a Retry's takes
     # its place (RFC 9000 "Address Validation for Future Connections").
-    # `session` is a QUIC::Session to resume, offered if TLS still may. With
-    # `early_data: true` the client sends 0-RTT on it when TLS can and the
-    # session is of the connection's version: what streams and DATAGRAM
+    # `session` is a QUIC::Session to resume, offered if TLS still may. The
+    # connection starts in the session's version when `config` has it, and
+    # in the first of `config.versions` otherwise, without the session,
+    # which is of another version (RFC 9369 "TLS Resumption and NEW_TOKEN
+    # Tokens"); the tracer hears of it. With `early_data: true` the client
+    # sends 0-RTT on the session when TLS can: what streams and DATAGRAM
     # frames carry before the handshake completes goes in 0-RTT packets, to
     # the limits the session remembers (`zero_rtt_state`). An Endpoint's
     # `issuer` makes the connection IDs it issues once the handshake is
@@ -109,8 +112,14 @@ module Raiha::QUIC
       raise ArgumentError, "a token is a String of one byte or more" unless token.nil? || (token.is_a?(String) && !token.empty?)
       raise ArgumentError, "session must be a QUIC::Session" unless session.nil? || session.is_a?(Session)
       raise ArgumentError, "early_data must be true or false" unless early_data == true || early_data == false
-      zero_rtt = early_data && !session.nil? && session.version == config.versions.fetch(0).number
-      new(role: :client, config:, now:, time:, remote:, tracer:, random: keyring.random, source_connection_id:, token:,
+      version = config.versions.find { |candidate| candidate.number == session&.version }
+      if session && version.nil?
+        tracer.session_ignored(reason: :version_mismatch, now:) if tracer
+        session = nil
+      end
+      version ||= config.versions.fetch(0)
+      zero_rtt = early_data && !session.nil?
+      new(role: :client, config:, now:, time:, remote:, tracer:, random: keyring.random, version:, source_connection_id:, token:,
         session:, issuer:, peers:) do |connection, parameters|
         TLSBinding.client(connection:, config: tls_config, keyring:, server_name:, transport_parameters: parameters, time:, tracer:, keylog:,
           session: session&.tls, early_data: zero_rtt)
@@ -145,7 +154,8 @@ module Raiha::QUIC
       stateless_reset_token: nil, new_token: nil, anti_replay: nil, app_early_data_context: "".b, issuer: nil, peers: nil, tokens: nil,
       early_acks: [])
       raise ArgumentError, "app_early_data_context must be a String" unless app_early_data_context.is_a?(String)
-      new(role: :server, config:, now:, time:, remote: nil, tracer:, random: keyring.random, original_destination_connection_id:,
+      new(role: :server, config:, now:, time:, remote: nil, tracer:, random: keyring.random, version: config.versions.fetch(0),
+        original_destination_connection_id:,
         retry_source_connection_id:, address_validated:, source_connection_id:, stateless_reset_token:, new_token:,
         issuer:, peers:, tokens:, early_acks:) do |connection, parameters|
         TLSBinding.server(connection:, config: tls_config, keyring:, transport_parameters: parameters, time:, client_hello:, tracer:, keylog:,
@@ -155,13 +165,12 @@ module Raiha::QUIC
 
     private_class_method :new
 
-    def initialize(role:, config:, now:, time:, remote:, tracer:, random:, original_destination_connection_id: nil,
+    def initialize(role:, config:, now:, time:, remote:, tracer:, random:, version:, original_destination_connection_id: nil,
       retry_source_connection_id: nil, address_validated: role == :client, source_connection_id: nil, stateless_reset_token: nil, token: nil,
       new_token: nil, session: nil, issuer: nil, peers: nil, tokens: nil, early_acks: [], &start)
       @role = role
       @config = config
       @random = random
-      version = config.versions.fetch(0)
       @negotiation = role == :client ? Negotiation.client(versions: config.versions, chosen: version, random:) :
         Negotiation.server(versions: config.versions, original: version, negotiated: version, random:)
       @created_at = now

@@ -25,6 +25,7 @@ module Raiha::QUIC
     def mtu_updated: (old: Integer, new: Integer, done: bool, now: Float) -> void
     def connection_id_updated: (owner: :local | :remote, old: String, new: String, now: Float) -> void
     def migration_state_updated: (state: migration_state, local: address?, remote: address?, now: Float) -> void
+    def session_ignored: (reason: :version_mismatch, now: Float) -> void
   end
 
   module Tracer
@@ -61,5 +62,6 @@ module Raiha::QUIC
     def mtu_updated: (old: Integer, new: Integer, done: bool, now: Float) -> nil
     def connection_id_updated: (owner: :local | :remote, old: String, new: String, now: Float) -> nil
     def migration_state_updated: (state: migration_state, local: address?, remote: address?, now: Float) -> nil
+    def session_ignored: (reason: :version_mismatch, now: Float) -> nil
   end
 end
