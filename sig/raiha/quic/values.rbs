@@ -57,6 +57,7 @@ module Raiha::QUIC
     KEY_UPDATE_ERROR: Integer
     AEAD_LIMIT_REACHED: Integer
     NO_VIABLE_PATH: Integer
+    VERSION_NEGOTIATION_ERROR: Integer
     CRYPTO_ERROR_BASE: Integer
 
     def self.crypto_error: (Integer alert_code) -> Integer

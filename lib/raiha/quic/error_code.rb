@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Raiha::QUIC
-  # The transport error codes of RFC 9000 "Transport Error Codes".
+  # The transport error codes of RFC 9000 "Transport Error Codes", and
+  # that of RFC 9368 "Version Downgrade Prevention".
   module ErrorCode
     NO_ERROR = 0x00
     INTERNAL_ERROR = 0x01
@@ -20,6 +21,7 @@ module Raiha::QUIC
     KEY_UPDATE_ERROR = 0x0e
     AEAD_LIMIT_REACHED = 0x0f
     NO_VIABLE_PATH = 0x10
+    VERSION_NEGOTIATION_ERROR = 0x11
 
     # CRYPTO_ERROR is a range: 0x0100 plus the TLS alert.
     CRYPTO_ERROR_BASE = 0x0100

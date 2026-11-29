@@ -8,7 +8,8 @@ class RaihaQUICValuesTest < Minitest::Test
   # RFC 9000 "Transport Error Codes".
   def test_error_codes
     codes = QUIC::ErrorCode.constants.reject { |name| name == :CRYPTO_ERROR_BASE }.to_h { |name| [name, QUIC::ErrorCode.const_get(name)] }
-    assert_equal (0x00..0x10).to_a, codes.values.sort
+    assert_equal (0x00..0x11).to_a, codes.values.sort
+    assert_equal 0x11, QUIC::ErrorCode::VERSION_NEGOTIATION_ERROR
     assert_equal 0x0a, QUIC::ErrorCode::PROTOCOL_VIOLATION
     assert_equal 0x0128, QUIC::ErrorCode.crypto_error(TLS::IANA.alert_code(:handshake_failure))
     assert_raises(ArgumentError) { QUIC::ErrorCode.crypto_error(256) }
