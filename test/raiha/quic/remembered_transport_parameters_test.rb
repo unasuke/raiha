@@ -11,6 +11,9 @@ class RaihaQUICRememberedTransportParametersTest < Minitest::Test
     ack_delay_exponent max_ack_delay initial_source_connection_id original_destination_connection_id
     preferred_address retry_source_connection_id stateless_reset_token
   ].freeze
+  # RFC 9368 "Version Information": of one connection, a reserved version
+  # in it changing every time.
+  NOT_REMEMBERED = %i[version_information].freeze
 
   def server_parameters
     TP.new(
@@ -22,7 +25,7 @@ class RaihaQUICRememberedTransportParametersTest < Minitest::Test
   end
 
   def test_the_seven_are_not_there
-    assert_equal TP.members - MUST_NOT_REMEMBER, Remembered.members
+    assert_equal TP.members - MUST_NOT_REMEMBER - NOT_REMEMBERED, Remembered.members
     remembered = server_parameters.remembered
     assert_equal server_parameters.to_h.slice(*Remembered.members), remembered.to_h
   end

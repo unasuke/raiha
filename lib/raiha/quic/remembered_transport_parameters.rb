@@ -6,7 +6,9 @@ module Raiha::QUIC
   # seven a client must not use remembered values of, which this type does
   # not have. Not holding them is what keeps them from being used.
   # max_datagram_frame_size is here too: a client that sends 0-RTT data
-  # remembers every parameter it can process.
+  # remembers every parameter it can process. version_information is not:
+  # it tells the versions of one connection, and a reserved version in it
+  # changes every time.
   class RememberedTransportParameters < Data.define(
     :max_idle_timeout, :max_udp_payload_size,
     :initial_max_data, :initial_max_stream_data_bidi_local, :initial_max_stream_data_bidi_remote, :initial_max_stream_data_uni,

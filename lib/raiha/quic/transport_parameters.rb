@@ -15,7 +15,7 @@ module Raiha::QUIC
     :initial_max_data, :initial_max_stream_data_bidi_local, :initial_max_stream_data_bidi_remote, :initial_max_stream_data_uni,
     :initial_max_streams_bidi, :initial_max_streams_uni,
     :ack_delay_exponent, :max_ack_delay, :disable_active_migration, :preferred_address, :active_connection_id_limit,
-    :initial_source_connection_id, :retry_source_connection_id, :max_datagram_frame_size
+    :initial_source_connection_id, :retry_source_connection_id, :version_information, :max_datagram_frame_size
   )
     IDS = {
       original_destination_connection_id: 0x00, max_idle_timeout: 0x01, stateless_reset_token: 0x02, max_udp_payload_size: 0x03,
@@ -23,7 +23,7 @@ module Raiha::QUIC
       initial_max_stream_data_uni: 0x07, initial_max_streams_bidi: 0x08, initial_max_streams_uni: 0x09,
       ack_delay_exponent: 0x0a, max_ack_delay: 0x0b, disable_active_migration: 0x0c, preferred_address: 0x0d,
       active_connection_id_limit: 0x0e, initial_source_connection_id: 0x0f, retry_source_connection_id: 0x10,
-      max_datagram_frame_size: 0x20
+      version_information: 0x11, max_datagram_frame_size: 0x20
     }.freeze #: Hash[Symbol, Integer]
     NAMES = IDS.invert.freeze #: Hash[Integer, Symbol]
     MILLISECONDS = %i[max_idle_timeout max_ack_delay].freeze
@@ -86,13 +86,48 @@ module Raiha::QUIC
       end
     end
 
+    # The version information of RFC 9368 "Version Information": the
+    # Chosen Version, the version of the packets that carry it, and the
+    # Available Versions, the numbers of the versions its sender would use,
+    # reserved ones among them. A Chosen Version of 0 and an Available
+    # Version of 0 are not allowed.
+    class VersionInformation < Data.define(:chosen, :available)
+      def initialize(chosen:, available:)
+        [chosen, *available].each do |number|
+          raise ArgumentError, "#{number.inspect} is no version number" unless number.is_a?(Integer) && number.between?(1, 0xffff_ffff)
+        end
+        super
+      end
+
+      # The version information in `reader`, which `sender` (:client or
+      # :server) sent (RFC 9368 "Version Information"). Its length is a
+      # multiple of four and no version in it is 0. A client offers its
+      # Chosen Version among its Available Versions; a server's may leave
+      # it out, or be empty. Anything else raises Wire::Malformed.
+      def self.read(reader, sender:)
+        length = reader.remaining
+        raise Wire::Malformed, "version_information of #{length} bytes" if length < 4 || length % 4 != 0
+        chosen = reader.u32
+        available = [] #: Array[Integer]
+        available << reader.u32 until reader.eof?
+        raise Wire::Malformed, "a chosen version of 0" if chosen.zero?
+        raise Wire::Malformed, "an available version of 0" if available.include?(0)
+        if sender == :client && !available.include?(chosen)
+          raise Wire::Malformed, format("the chosen version 0x%08x is none of the client's available versions", chosen)
+        end
+        new(chosen:, available: available.freeze)
+      end
+
+      def encode = available.each_with_object(Wire::Writer.new.u32(chosen)) { |number, writer| writer.u32(number) }.to_s
+    end
+
     # The rules of RFC 9000 "Transport Parameter Definitions" on the values.
     def initialize(
       original_destination_connection_id: nil, max_idle_timeout: 0.0, stateless_reset_token: nil, max_udp_payload_size: 65_527,
       initial_max_data: 0, initial_max_stream_data_bidi_local: 0, initial_max_stream_data_bidi_remote: 0, initial_max_stream_data_uni: 0,
       initial_max_streams_bidi: 0, initial_max_streams_uni: 0,
       ack_delay_exponent: 3, max_ack_delay: 0.025, disable_active_migration: false, preferred_address: nil, active_connection_id_limit: 2,
-      initial_source_connection_id: nil, retry_source_connection_id: nil, max_datagram_frame_size: 0
+      initial_source_connection_id: nil, retry_source_connection_id: nil, version_information: nil, max_datagram_frame_size: 0
     )
       integers = [
         max_udp_payload_size, initial_max_data, initial_max_stream_data_bidi_local, initial_max_stream_data_bidi_remote,
@@ -136,7 +171,7 @@ module Raiha::QUIC
       body =
         if value == true then ""
         elsif value.is_a?(String) then value
-        elsif value.is_a?(PreferredAddress) then value.encode
+        elsif value.is_a?(PreferredAddress) || value.is_a?(VersionInformation) then value.encode
         elsif value.is_a?(Float) then Wire::Varint.encode((value * 1000).round)
         elsif value.is_a?(Integer) then Wire::Varint.encode(value)
         else return writer
@@ -160,7 +195,7 @@ module Raiha::QUIC
     # bytes disagree.
     def self.decode(bytes, sender:)
       reader = Wire::Reader.new(bytes)
-      # @type var parameters: Hash[Symbol, Integer | Float | bool | String | PreferredAddress]
+      # @type var parameters: Hash[Symbol, Integer | Float | bool | String | PreferredAddress | VersionInformation]
       parameters = {}
       seen = Set.new #: Set[Integer]
       until reader.eof?
@@ -169,7 +204,7 @@ module Raiha::QUIC
         raise Wire::Malformed, "transport parameter 0x#{id.to_s(16)} twice" unless seen.add?(id)
         name = NAMES[id] or next
         raise Wire::Malformed, "#{name} from a client" if sender == :client && SERVER_ONLY.include?(name)
-        parameters[name] = read_value(name, value)
+        parameters[name] = read_value(name, value, sender)
         raise Wire::Malformed, "#{name} has #{value.remaining} bytes past its value" unless value.eof?
       end
       raise Wire::Malformed, "no initial_source_connection_id" unless parameters.key?(:initial_source_connection_id)
@@ -181,10 +216,11 @@ module Raiha::QUIC
       raise Wire::Malformed.new(error.message, code: ErrorCode::TRANSPORT_PARAMETER_ERROR)
     end
 
-    private_class_method def self.read_value(name, value)
+    private_class_method def self.read_value(name, value, sender)
       case name
       when :disable_active_migration then true
       when :preferred_address then PreferredAddress.read(value)
+      when :version_information then VersionInformation.read(value, sender:)
       when :stateless_reset_token, *CONNECTION_IDS then value.rest
       when *MILLISECONDS then value.varint / 1000.0
       else value.varint
