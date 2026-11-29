@@ -20,6 +20,7 @@ module Raiha::QUIC
 
     def current: () -> Version
     def information: () -> TransportParameters::VersionInformation
+    def accepts?: (Wire::LongHeader::packet_type type, Version version) -> bool
     def check: (TransportParameters::VersionInformation? information) -> Violation?
 
     private def server_check: (TransportParameters::VersionInformation? information) -> String?

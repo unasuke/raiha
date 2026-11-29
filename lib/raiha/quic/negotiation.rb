@@ -39,6 +39,27 @@ module Raiha::QUIC
       TransportParameters::VersionInformation.new(chosen: role == :client ? chosen.number : current.number, available:)
     end
 
+    # Whether a long header packet of `type` (:initial, :zero_rtt or
+    # :handshake) in `version` from the peer is one to take (RFC 9369
+    # "Compatible Negotiation Requirements"). A server takes Initials in the
+    # client's version and the one it chose, 0-RTT in the client's alone,
+    # and Handshake packets in the one it chose. A client takes, until it
+    # knows the version, those of the version it started in or of one it
+    # offered that is compatible with it, and then only of that version.
+    def accepts?(type, version)
+      if role == :server
+        case type
+        when :initial then version == original || version == negotiated
+        when :zero_rtt then version == original
+        else version == negotiated
+        end
+      elsif (known = negotiated)
+        version == known
+      else
+        version == chosen || (available.include?(version.number) && chosen.compatible_with?(version))
+      end
+    end
+
     # A Violation of VERSION_NEGOTIATION_ERROR when the peer's version
     # information `information` (nil when it sent none) shows a downgrade
     # (RFC 9368 "Version Downgrade Prevention"), nil when it does not.

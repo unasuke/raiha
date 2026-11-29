@@ -66,4 +66,18 @@ class RaihaQUICConnectionVersionInformationTest < Minitest::Test
     client, = run_pair(server_config: claiming(VI.new(chosen: 1, available: [])))
     assert client.handshake_confirmed?
   end
+
+  # RFC 9369 "Compatible Negotiation Requirements": a client drops a
+  # server's Initial of a version it did not offer, though it supports it.
+  def test_a_packet_of_a_version_not_taken
+    tracer = QUICRecovery::RecordingTracer.new
+    client = client_connection(config: QUIC::Config.new(versions: [QUIC::Version::V1, QUIC::Version::V2]), tracer:)
+    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: QUIC::Version::SUPPORTED).header
+    v2 = QUIC::Version::V2
+    header = QUIC::Wire::LongHeader.new(type: :initial, version: v2, dcid: first.scid, scid: "s".b * 8, token: "".b)
+    keys = QUIC::Crypto::Initial.derive(dcid: first.dcid, version: v2).server
+    packet = QUIC::Wire::Packet.seal(header, packet_number: 0, packet_number_length: 2, payload: "\x01".b.ljust(1100, "\0".b), keys:)
+    client.receive(packet, from: SERVER, now: 0.01)
+    assert_equal [:unsupported], tracer.of(:packet_dropped).map { _1[:reason] }
+  end
 end

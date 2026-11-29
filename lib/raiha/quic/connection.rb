@@ -886,6 +886,9 @@ module Raiha::QUIC
       if header.is_a?(Wire::LongHeader) && (id = @peer_source_connection_id) && header.scid != id
         return dropped(:connection_unknown, length, now)
       end
+      # RFC 9369 "Compatible Negotiation Requirements": a packet of a
+      # version this end does not take now is dropped.
+      return dropped(:unsupported, length, now) if header.is_a?(Wire::LongHeader) && !@negotiation.accepts?(header.type, header.version)
       # RFC 9000 "Datagram Size": a server drops an Initial packet in a
       # datagram under 1200 bytes.
       return dropped(:invalid, length, now) if @role == :server && level == :initial && packet.datagram.bytesize < MIN_INITIAL_DATAGRAM

@@ -78,4 +78,27 @@ class RaihaQUICNegotiationTest < Minitest::Test
       assert_nil QUIC::Version.find(reserved)
     end
   end
+
+  # RFC 9369 "Compatible Negotiation Requirements": the versions of the
+  # long header packets each end takes.
+  def test_the_versions_taken
+    v2 = QUIC::Version::V2
+    offering = QUIC::Negotiation.client(versions: [V1, v2], chosen: V1, random: FIXED).with(available: [1, v2.number, RESERVED])
+    assert offering.accepts?(:initial, V1)
+    assert offering.accepts?(:initial, v2)
+    assert offering.accepts?(:handshake, v2)
+    refute client.accepts?(:initial, v2), "not offered"
+    refute offering.accepts?(:initial, OTHER.with(number: 0x1a2a_3a4a)), "not compatible"
+    learned = offering.with(negotiated: v2)
+    assert learned.accepts?(:initial, v2)
+    refute learned.accepts?(:initial, V1)
+    refute learned.accepts?(:handshake, V1)
+    switched = QUIC::Negotiation.server(versions: [v2, V1], deployed: [v2, V1], original: V1, negotiated: v2, random: FIXED)
+    assert switched.accepts?(:initial, V1)
+    assert switched.accepts?(:initial, v2)
+    assert switched.accepts?(:zero_rtt, V1)
+    refute switched.accepts?(:zero_rtt, v2)
+    assert switched.accepts?(:handshake, v2)
+    refute switched.accepts?(:handshake, V1)
+  end
 end
