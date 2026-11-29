@@ -9,9 +9,13 @@ class RaihaQUICNegotiationTest < Minitest::Test
   OTHER = QUIC::Version.new(number: 0x6b33_43cf, initial_salt: "".b, label_prefix: "other", packet_types: V1.packet_types,
     retry_key: "".b, retry_nonce: "".b)
 
-  def client = QUIC::Negotiation.client(versions: [V1], chosen: V1)
+  # A random source of fixed bytes.
+  FIXED = Struct.new(:byte) { def bytes(length) = byte.chr.b * length }.new(0x5b)
+  RESERVED = 0x5a5a_5a5a
 
-  def server(original: V1) = QUIC::Negotiation.server(versions: [V1], original:, negotiated: original)
+  def client = QUIC::Negotiation.client(versions: [V1], chosen: V1, random: FIXED)
+
+  def server(original: V1) = QUIC::Negotiation.server(versions: [V1], original:, negotiated: original, random: FIXED)
 
   def assert_violation(reason, violation)
     assert_equal [QUIC::ErrorCode::VERSION_NEGOTIATION_ERROR, QUIC::CryptoStream::FRAME_TYPE, reason],
@@ -19,8 +23,8 @@ class RaihaQUICNegotiationTest < Minitest::Test
   end
 
   def test_what_each_end_sends
-    assert_equal VI.new(chosen: 1, available: [1]), client.information
-    assert_equal VI.new(chosen: 1, available: [1]), server.information
+    assert_equal VI.new(chosen: 1, available: [1, RESERVED]), client.information
+    assert_equal VI.new(chosen: 1, available: [1, RESERVED]), server.information
     assert_equal V1, client.current
     assert_nil client.negotiated
   end
@@ -51,8 +55,18 @@ class RaihaQUICNegotiationTest < Minitest::Test
   end
 
   def test_a_server_that_switched_sends_its_version_information
-    switched = QUIC::Negotiation.client(versions: [V1, OTHER], chosen: V1).with(negotiated: OTHER)
+    switched = QUIC::Negotiation.client(versions: [V1, OTHER], chosen: V1, random: FIXED).with(negotiated: OTHER)
     assert_equal OTHER, switched.current
     assert_violation "no version_information from a server that switched to 0x6b3343cf", switched.check(nil)
+  end
+
+  # RFC 9000 "Versions": 0x?a?a?a?a, whatever the bytes.
+  def test_reserved_versions
+    assert_equal RESERVED, QUIC::Version.reserved(FIXED)
+    [0x00, 0xff, 0xa5].each do |byte|
+      reserved = QUIC::Version.reserved(Struct.new(:byte) { def bytes(length) = byte.chr.b * length }.new(byte))
+      assert_equal 0x0a0a_0a0a, reserved & 0x0f0f_0f0f
+      assert_nil QUIC::Version.find(reserved)
+    end
   end
 end

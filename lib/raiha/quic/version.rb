@@ -49,6 +49,12 @@ module Raiha::QUIC
     # The supported Version numbered `number`, or nil.
     def self.find(number) = SUPPORTED.find { |version| version.number == number }
 
+    # A reserved version, 0x?a?a?a?a, from `random` (RFC 9000 "Versions"),
+    # which RFC 9368 lets a Version Negotiation packet and Available
+    # Versions carry to exercise the peer's negotiation. It is never one to
+    # use: `find` has none of them.
+    def self.reserved(random) = (random.bytes(4).unpack1("N") & 0xf0f0_f0f0) | 0x0a0a_0a0a
+
     # Whether a connection of this version may change to `other` by
     # compatible version negotiation. A version is not taken as compatible
     # with itself: whoever asks tells the two apart.

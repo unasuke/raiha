@@ -33,7 +33,12 @@ class RaihaQUICConnectionVersionInformationTest < Minitest::Test
     handshake(client, server)
     assert client.handshake_confirmed?
     sent = tracers.transform_values { |tracer| tracer.of(:parameters_set).find { _1[:owner] == :local }[:parameters].version_information }
-    assert_equal({ client: VI.new(chosen: 1, available: [1]), server: VI.new(chosen: 1, available: [1]) }, sent)
+    # Each offers version 1 and a reserved version last (RFC 9368 "Version
+    # Information").
+    sent.each_value do |information|
+      assert_equal [1, 1], [information.chosen, information.available.first]
+      assert_equal [2, 0x0a0a_0a0a], [information.available.size, information.available.last & 0x0f0f_0f0f]
+    end
   end
 
   def test_the_client_chooses_another_version_than_its_initial

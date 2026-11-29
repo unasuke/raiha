@@ -9,17 +9,20 @@ module Raiha::QUIC
   # started in, and `negotiated` the Negotiated Version once known, nil
   # until a client learns it. `available` are the numbers of the Available
   # Versions this end sends, reserved ones among them. `reacted` is whether
-  # a client reacted to a Version Negotiation packet.
+  # a client reacted to a Version Negotiation packet. Each end's Available
+  # Versions end with a reserved version from `random`.
   class Negotiation < Data.define(:role, :versions, :original, :chosen, :negotiated, :available, :reacted)
     # A client's first attempt, in `chosen`.
-    def self.client(versions:, chosen:)
-      new(role: :client, versions:, original: chosen, chosen:, negotiated: nil, available: [chosen.number].freeze, reacted: false)
+    def self.client(versions:, chosen:, random:)
+      available = [chosen.number, Version.reserved(random)].freeze
+      new(role: :client, versions:, original: chosen, chosen:, negotiated: nil, available:, reacted: false)
     end
 
     # A server's connection, which the client started in `original` and the
     # server chose `negotiated` for.
-    def self.server(versions:, original:, negotiated:)
-      new(role: :server, versions:, original:, chosen: original, negotiated:, available: versions.map(&:number).freeze, reacted: false)
+    def self.server(versions:, original:, negotiated:, random:)
+      available = [*versions.map(&:number), Version.reserved(random)].freeze
+      new(role: :server, versions:, original:, chosen: original, negotiated:, available:, reacted: false)
     end
 
     # The version in use.

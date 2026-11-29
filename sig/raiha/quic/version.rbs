@@ -20,6 +20,7 @@ module Raiha::QUIC
                 | (Integer number, String initial_salt, String label_prefix, Hash[packet_type, Integer] packet_types,
                    String retry_key, String retry_nonce) -> instance
     def self.find: (Integer number) -> Version?
+    def self.reserved: (Crypto::_Random random) -> Integer
 
     def label: (String name) -> String
     def type_bits: (packet_type type) -> Integer

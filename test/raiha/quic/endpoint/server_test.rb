@@ -207,14 +207,16 @@ class RaihaQUICEndpointServerTest < Minitest::Test
     assert_instance_of QUIC::Route::Respond, endpoint.receive(packet, from: CLIENT, now: 1.0 / QUIC::Endpoint::RESET_TOTAL_RATE)
   end
 
-  # RFC 9000 "Version Negotiation": the versions supported, the connection
-  # IDs echoed in each other's places.
+  # RFC 9000 "Version Negotiation": the versions supported and a reserved
+  # one (RFC 9368 "Incompatible Version Negotiation"), the connection IDs
+  # echoed in each other's places.
   def test_an_unknown_version
     route = endpoint.receive(unsupported(size: 1200), from: CLIENT, to: SERVER, now: 0.0)
     assert_equal CLIENT, route.transmit.destination
     assert_equal SERVER, route.transmit.source
     negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
-    assert_equal QUIC::Wire::VersionNegotiation.new(dcid: SCID, scid: DCID, versions: [QUIC::Version::V1.number]), negotiation
+    assert_equal [SCID, DCID, QUIC::Version::V1.number], [negotiation.dcid, negotiation.scid, negotiation.versions.first]
+    assert_equal [2, 0x0a0a_0a0a], [negotiation.versions.size, negotiation.versions.last & 0x0f0f_0f0f]
   end
 
   def test_an_unknown_version_in_a_small_datagram
