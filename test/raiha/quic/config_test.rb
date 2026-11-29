@@ -42,7 +42,8 @@ class RaihaQUICConfigTest < Minitest::Test
   end
 
   def test_implementation_settings
-    [{ versions: [] }, { versions: [QUIC::Version::V1.with(number: 0x6b3343cf)] }, { connection_id_length: 21 },
+    [{ versions: [] }, { versions: [QUIC::Version::V1.with(number: 0x1a2a3a4a)] }, { versions: [QUIC::Version::V1, QUIC::Version::V1] },
+     { connection_id_length: 21 },
      { connection_id_length: -1 }, { initial_max_datagram_size: 1199 }, { max_send_buffer: 0 }].each do |fields|
       assert_raises(ArgumentError, fields.inspect) { Config.new(**fields) }
     end

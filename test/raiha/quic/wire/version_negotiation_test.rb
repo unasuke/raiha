@@ -32,12 +32,12 @@ class RaihaQUICWireVersionNegotiationTest < Minitest::Test
     assert_raises(Wire::Malformed) { Wire::Packet.parse(encoded.byteslice(0, 7), dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED) }
   end
 
-  # QUIC version 2's number, which this end does not support yet: the
-  # answer swaps the connection IDs.
+  # QUIC version 2's number, to an end configured with version 1 alone:
+  # the answer swaps the connection IDs.
   def test_unsupported_version
     dcid = "\x83\x94\xc8\xf0\x3e\x51\x57\x08".b
     bytes = "\xc0\x6b\x33\x43\xcf\x08".b + dcid + "\x02ab".b + "\0".b * 1180
-    unsupported = Wire::Packet.parse(bytes, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    unsupported = Wire::Packet.parse(bytes, dcid_length: 8, versions: [Raiha::QUIC::Version::V1])
     assert_equal Wire::UnsupportedVersion.new(version: 0x6b33_43cf, dcid:, scid: "ab".b), unsupported
     assert_equal Wire::VersionNegotiation.new(dcid: "ab".b, scid: dcid, versions: [1]), unsupported.negotiation([1])
   end

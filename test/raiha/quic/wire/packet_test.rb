@@ -197,4 +197,26 @@ class RaihaQUICWirePacketTest < Minitest::Test
     assert_raises(ArgumentError) { Wire::ShortHeader.new(dcid: "x".b * 21) }
     assert_equal 20, client_header.with(dcid: "x".b * 20).dcid.bytesize
   end
+
+  # RFC 9369 appendix A.2, A.3 and A.5, sealed and opened in version 2,
+  # whose long header packet types have other bits.
+  def test_rfc9369_packets
+    v2 = QUIC::Version::V2
+    initial = QUIC::Crypto::Initial.derive(dcid: V::V2::Keys::DCID, version: v2)
+    c = V::V2::ClientInitial
+    header = Wire::LongHeader.new(type: :initial, version: v2, dcid: V::Keys::DCID, scid: "".b, token: "".b)
+    payload = c::FRAMES.ljust(c::PAYLOAD_LENGTH, "\0".b)
+    assert_equal_bin c::PACKET, Wire::Packet.seal(header, packet_number: c::PACKET_NUMBER, packet_number_length: 4, payload:, keys: initial.client)
+    client = Wire::Packet.parse(c::PACKET, dcid_length: 8, versions: [v2]).unmask(initial.client.header_protection, largest: nil)
+    assert_equal [header, c::PACKET_NUMBER], [client.header, client.packet_number]
+    assert_equal_bin payload, client.open(initial.client.aead)
+    s = V::V2::ServerInitial
+    server = Wire::Packet.parse(s::PACKET, dcid_length: 8, versions: [v2]).unmask(initial.server.header_protection, largest: nil)
+    assert_equal [:initial, v2, s::PACKET_NUMBER], [server.header.type, server.header.version, server.packet_number]
+    assert_equal_bin s::PAYLOAD, server.open(initial.server.aead)
+    h = V::V2::ChaCha20ShortHeader
+    keys = QUIC::Crypto::Keys.derive(suite: Raiha::TLS::CipherSuite::TLS_CHACHA20_POLY1305_SHA256, secret: h::SECRET, version: v2)
+    short = Wire::Packet.parse(h::PACKET, dcid_length: 0, versions: [v2]).unmask(keys.header_protection, largest: h::PACKET_NUMBER - 1)
+    assert_equal_bin h::PAYLOAD, short.open(keys.aead)
+  end
 end

@@ -80,7 +80,7 @@ class RaihaQUICSessionTest < Minitest::Test
       binding = TLS::Ticket.binding(config.ticket_binding, resumption_binding: [version].pack("N"), server_name: "localhost", alpn: "hq-interop")
       TLS::Ticket.open(session.tls.ticket, keys: config.ticket_keys, binding:, now: NOW, max_size: 8192)
     end
-    assert_equal :aead_failure, open.(0x6b3343cf)
+    assert_equal :aead_failure, open.(QUIC::Version::V2.number)
     quic = QUIC::Config.new.transport_parameters(initial_source_connection_id: "".b).remembered.encode
     expected = QUIC::Wire::Writer.new.varint(quic.bytesize).bytes(quic).varint(8).bytes("settings").to_s
     assert_equal expected, open.(QUIC::Version::V1.number).early_data_context

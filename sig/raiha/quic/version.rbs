@@ -4,7 +4,9 @@ module Raiha::QUIC
 
     LONG_PACKET_TYPES: Array[packet_type]
     V1: Version
+    V2: Version
     SUPPORTED: Array[Version]
+    COMPATIBLE: Set[[Integer, Integer]]
 
     attr_reader number: Integer
     attr_reader initial_salt: String
@@ -22,5 +24,6 @@ module Raiha::QUIC
     def label: (String name) -> String
     def type_bits: (packet_type type) -> Integer
     def packet_type: (Integer bits) -> packet_type
+    def compatible_with?: (Version other) -> bool
   end
 end

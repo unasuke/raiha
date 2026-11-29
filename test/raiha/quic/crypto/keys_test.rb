@@ -48,4 +48,16 @@ class RaihaQUICCryptoKeysTest < Minitest::Test
     refute_equal c::CIPHERTEXT, keys.aead.seal(packet_number: c::PACKET_NUMBER, header: c::HEADER, plaintext: c::PAYLOAD)
     refute_equal c::MASK, keys.header_protection.mask(c::SAMPLE)
   end
+
+  # RFC 9369 appendix A.5: the same secret under the labels of version 2,
+  # and the secret after a key update.
+  def test_chacha20_poly1305_in_v2
+    c = V::V2::ChaCha20ShortHeader
+    v2 = Raiha::QUIC::Version::V2
+    suite = Suite::TLS_CHACHA20_POLY1305_SHA256
+    keys = Keys.derive(suite:, secret: c::SECRET, version: v2)
+    assert_equal_bin c::CIPHERTEXT, keys.aead.seal(packet_number: c::PACKET_NUMBER, header: c::HEADER, plaintext: c::PAYLOAD)
+    assert_equal_bin c::MASK, keys.header_protection.mask(c::SAMPLE)
+    assert_equal_bin c::KU, Keys.next_secret(suite:, secret: c::SECRET, version: v2)
+  end
 end

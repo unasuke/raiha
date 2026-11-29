@@ -24,7 +24,7 @@ class RaihaQUICNewTokenTest < Minitest::Test
     assert valid?(token, time: NOW + NewToken::LIFETIME)
     refute valid?(token, time: NOW + NewToken::LIFETIME + 1)
     refute valid?(token, address: ["192.0.2.9", 50_000])
-    refute valid?(token, version: 0x6b3343cf)
+    refute valid?(token, version: Raiha::QUIC::Version::V2.number)
     refute valid?(token, key: NewToken.key("\x02".b * 32))
   end
 

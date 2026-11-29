@@ -58,4 +58,16 @@ class RaihaQUICWireRetryTest < Minitest::Test
     assert_raises(ArgumentError) { retry_packet.with(scid: "s".b * 21) }
     assert_raises(ArgumentError) { retry_packet.with(unused: 0x10) }
   end
+
+  # RFC 9369 appendix A.4: the Retry of version 2, its tag under the key and
+  # nonce of version 2.
+  def test_rfc9369_retry
+    v2 = Raiha::QUIC::Version::V2
+    packet = Wire::Retry.new(version: v2, dcid: "".b, scid: V::Retry::SOURCE_CONNECTION_ID, token: V::Retry::TOKEN)
+    assert_equal_bin V::V2::Retry::PACKET, packet.seal(V::Keys::DCID)
+    parsed = Wire::Packet.parse(V::V2::Retry::PACKET, dcid_length: 8, versions: [v2])
+    assert_equal v2, parsed.version
+    assert parsed.authentic?(V::Keys::DCID)
+    refute_equal V::V2::Retry::PACKET, retry_packet.seal(V::Keys::DCID)
+  end
 end

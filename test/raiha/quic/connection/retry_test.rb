@@ -101,7 +101,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   def test_a_new_token_validates_the_address
     assert_equal true, route_with(new_token).address_validated
     [new_token(address: ["192.0.2.9", 50_000]), new_token(time: NOW - QUIC::NewToken::LIFETIME - 1),
-      new_token(version: 0x6b3343cf), "\x01".b + "x".b * 40].each do |token|
+      new_token(version: QUIC::Version::V2.number), "\x01".b + "x".b * 40].each do |token|
       route = route_with(token)
       assert_instance_of QUIC::Route::Incoming, route
       assert_equal false, route.address_validated

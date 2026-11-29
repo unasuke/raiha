@@ -37,4 +37,16 @@ class RaihaQUICCryptoInitialTest < Minitest::Test
     refute_equal reference, sealed.(Initial.derive(dcid: V::Keys::DCID.succ, version: V1))
     refute_equal reference, sealed.(Initial.derive(dcid: V::Keys::DCID, version: V1.with(initial_salt: "\0".b * 20)))
   end
+
+  # RFC 9369 appendix A.1, checked through the packets of A.2 and A.3.
+  def test_rfc9369_keys
+    initial = Initial.derive(dcid: V::V2::Keys::DCID, version: Raiha::QUIC::Version::V2)
+    c = V::V2::ClientInitial
+    plaintext = c::FRAMES.ljust(c::PAYLOAD_LENGTH, "\0".b)
+    assert_equal_bin ciphertext_of(c), initial.client.aead.seal(packet_number: c::PACKET_NUMBER, header: c::HEADER, plaintext:)
+    assert_equal_bin c::MASK, initial.client.header_protection.mask(c::SAMPLE)
+    s = V::V2::ServerInitial
+    assert_equal_bin ciphertext_of(s), initial.server.aead.seal(packet_number: s::PACKET_NUMBER, header: s::HEADER, plaintext: s::PAYLOAD)
+    assert_equal_bin s::MASK, initial.server.header_protection.mask(s::SAMPLE)
+  end
 end

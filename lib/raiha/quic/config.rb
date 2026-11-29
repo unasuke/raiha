@@ -116,6 +116,7 @@ module Raiha::QUIC
       )
       raise ArgumentError, "no versions" if versions.empty?
       versions.each { |version| raise ArgumentError, "#{version.inspect} is no supported version" unless Version::SUPPORTED.include?(version) }
+      raise ArgumentError, "a version twice in #{versions.map(&:number).inspect}" unless versions.uniq.size == versions.size
       unless connection_id_length.between?(0, Wire::CONNECTION_ID_MAX_LENGTH)
         raise ArgumentError, "connection_id_length #{connection_id_length} is not 0 to 20"
       end

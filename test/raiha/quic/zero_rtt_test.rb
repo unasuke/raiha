@@ -118,7 +118,7 @@ class RaihaQUICZeroRTTTest < Minitest::Test
   # data waits for 1-RTT.
   def test_no_0rtt_unless_asked
     assert_equal :disabled, client(session:).zero_rtt_state
-    assert_equal :disabled, client(session: session.with(version: 0x6b3343cf), early_data: true).zero_rtt_state
+    assert_equal :disabled, client(session: session.with(version: QUIC::Version::V2.number), early_data: true).zero_rtt_state
     assert_equal :disabled, client(early_data: true).zero_rtt_state
     client = client(session:)
     server = server()
