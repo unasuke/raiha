@@ -9,6 +9,9 @@ module Raiha::QUIC
     KEY_UPDATE_INTERVAL: Integer
 
     @role: :client | :server
+    @version: Version?
+    @zero_rtt_version: Version?
+    @initial: Hash[Version, Hash[direction, Crypto::Keys]]
     @keys: Hash[level, Hash[direction, Crypto::Keys]]
     @discarded: Array[level]
     @updated: (^(Integer phase) -> void)?
@@ -28,13 +31,14 @@ module Raiha::QUIC
     @opened_count: Integer
     @largest_ack_sent: Integer?
 
-    attr_reader version: Version
     attr_reader key_phase: Integer
 
-    def initialize: (role: :client | :server, version: Version) ?{ (Integer phase) -> void } -> void
-    def install_initial: (String dcid) -> Hash[direction, Crypto::Keys]
+    def initialize: (role: :client | :server) ?{ (Integer phase) -> void } -> void
+    def install_initial: (String dcid, versions: Array[Version]) -> Hash[direction, Crypto::Keys]
+    def negotiate: (Version version) -> void
+    def version_of: (level level) -> Version
     def install: (level level, direction direction, secret: String, suite: ::Raiha::TLS::CipherSuite) -> void
-    def read_keys: (level level) -> Crypto::Keys?
+    def read_keys: (level level, ?version: Version?) -> Crypto::Keys?
     def write_keys: (level level) -> Crypto::Keys?
     def can_read?: (level level) -> bool
     def can_write?: (level level) -> bool

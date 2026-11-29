@@ -203,7 +203,7 @@ module Raiha::QUIC
       @streams = Streams.new(role:, config:, events: @events, now:, tracer:)
       @datagrams = Datagrams.new(config:, events: @events)
       @kept = KeptPackets.new
-      @protection = PacketProtection.new(role:, version: @negotiation.current) { |phase| keys_updated(phase) }
+      @protection = PacketProtection.new(role:) { |phase| keys_updated(phase) }
       @source_connection_id = source_connection_id || random.bytes(config.connection_id_length).b
       # The Destination Connection ID of the last 1-RTT packet that came on
       # the path in use, at first the one the handshake's packets came to: a
@@ -277,7 +277,7 @@ module Raiha::QUIC
       if role == :client
         @destination_connection_id = random.bytes(INITIAL_DCID_LENGTH).b
         @original_destination_connection_id = @destination_connection_id
-        @protection.install_initial(@destination_connection_id)
+        @protection.install_initial(@destination_connection_id, versions: [@negotiation.current])
         parameters = config.transport_parameters(initial_source_connection_id: @source_connection_id,
           version_information: @negotiation.information)
         @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
@@ -821,7 +821,7 @@ module Raiha::QUIC
       @retry_source_connection_id = packet.scid
       use_peer_connection_id(packet.scid, now)
       @token = packet.token
-      @protection.install_initial(packet.scid)
+      @protection.install_initial(packet.scid, versions: [@negotiation.current])
       Recovery::Duty.dispatch(@recovery.on_retry(now:), to: self)
       nil
     end
@@ -890,7 +890,8 @@ module Raiha::QUIC
       # datagram under 1200 bytes.
       return dropped(:invalid, length, now) if @role == :server && level == :initial && packet.datagram.bytesize < MIN_INITIAL_DATAGRAM
       first = @role == :server && @binding.nil?
-      keys = (first ? first_initial_keys(header) : @protection.read_keys(level)) or return keep(packet, level, length, from:, to:, ecn:, now:)
+      version = header.is_a?(Wire::LongHeader) ? header.version : nil
+      keys = (first ? first_initial_keys(header) : @protection.read_keys(level, version:)) or return keep(packet, level, length, from:, to:, ecn:, now:)
       unmasked = packet.unmask(keys.header_protection, largest: @recovery.largest_received(level))
       payload = (first ? unmasked.open(keys.aead) : @protection.open(level, unmasked, now:, pto: @path.rtt.pto_period))
       return dropped(:decryption_failure, length, now) unless payload
@@ -979,7 +980,7 @@ module Raiha::QUIC
       @path.learn(local: to, remote: from)
       @destination_connection_id = header.scid
       @peer_source_connection_id = header.scid
-      @protection.install_initial(header.dcid)
+      @protection.install_initial(header.dcid, versions: [@negotiation.current])
       @original_destination_connection_id ||= header.dcid
       parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
         original_destination_connection_id: @original_destination_connection_id, retry_source_connection_id: @retry_source_connection_id,
@@ -1872,8 +1873,9 @@ module Raiha::QUIC
       case level
       when :one_rtt then Wire::ShortHeader.new(dcid: @destination_connection_id, key_phase: @protection.key_phase_bit)
       when :initial
-        Wire::LongHeader.new(type: level, version: @negotiation.current, dcid: @destination_connection_id, scid: @source_connection_id, token: @token)
-      else Wire::LongHeader.new(type: level, version: @negotiation.current, dcid: @destination_connection_id, scid: @source_connection_id)
+        Wire::LongHeader.new(type: level, version: @protection.version_of(level), dcid: @destination_connection_id, scid: @source_connection_id,
+          token: @token)
+      else Wire::LongHeader.new(type: level, version: @protection.version_of(level), dcid: @destination_connection_id, scid: @source_connection_id)
       end
     end
 

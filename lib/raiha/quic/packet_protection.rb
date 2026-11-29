@@ -24,21 +24,35 @@ module Raiha::QUIC
   # the integrity limit of the AEAD the connection closes; so does it when
   # the 1-RTT keys are about to reach the confidentiality limit and cannot
   # be updated (RFC 9001 "Limits on AEAD Usage").
+  #
+  # The Initial keys are made for each version a connection may use, as
+  # compatible version negotiation can change the version after the first
+  # packets (RFC 9368 "Compatible Version Negotiation"). A packet of the
+  # Initial level opens with the keys of its header's version. The version
+  # in use, which `negotiate` changes, writes the Initial packets and names
+  # the labels of the Handshake and 1-RTT keys; 0-RTT stays in the version
+  # the connection started in (RFC 9369 "Compatible Negotiation
+  # Requirements").
   class PacketProtection
     LEVELS = %i[initial zero_rtt handshake one_rtt].freeze
     OLD_KEY_PTOS = 3
     FIRST_KEY_UPDATE_INTERVAL = 100
     KEY_UPDATE_INTERVAL = 100_000
 
-    attr_reader :version
     # How many times the 1-RTT keys have changed.
     attr_reader :key_phase
 
     # `role` is this end's, :client or :server. The block is called with
     # the key phase each time the 1-RTT keys change.
-    def initialize(role:, version:, &updated)
+    def initialize(role:, &updated)
       @role = role
-      @version = version
+      # The version in use, and the one 0-RTT is in, once the Initial keys
+      # are.
+      @version = nil #: Version?
+      @zero_rtt_version = nil #: Version?
+      # The Initial keys of each version, those of the version in use also
+      # as the keys of the Initial level.
+      @initial = {} #: Hash[Version, Hash[direction, Crypto::Keys]]
       @keys = LEVELS.to_h { |level| [level, {}] } #: Hash[level, Hash[direction, Crypto::Keys]]
       @discarded = [] #: Array[level]
       @updated = updated
@@ -69,12 +83,35 @@ module Raiha::QUIC
       @largest_ack_sent = nil #: Integer?
     end
 
-    # The Initial keys from the client's first Destination Connection ID,
-    # again after a Retry with the new one.
-    def install_initial(dcid)
-      initial = Crypto::Initial.derive(dcid:, version: @version)
-      own, peer = @role == :client ? [initial.client, initial.server] : [initial.server, initial.client]
-      @keys.fetch(:initial).merge!(write: own, read: peer)
+    # The Initial keys of each of `versions` from the client's first
+    # Destination Connection ID, again after a Retry with the new one. The
+    # first time, the first of `versions` is the one in use and the one
+    # 0-RTT is in.
+    def install_initial(dcid, versions:)
+      versions.each do |version|
+        initial = Crypto::Initial.derive(dcid:, version:)
+        own, peer = @role == :client ? [initial.client, initial.server] : [initial.server, initial.client]
+        @initial[version] = { write: own, read: peer }
+      end
+      version = @version ||= versions.fetch(0)
+      @zero_rtt_version ||= version
+      @keys[:initial] = @initial.fetch(version)
+    end
+
+    # The version in use is `version` from now on, whose Initial keys are
+    # installed: the Initial packets go in it, and the Handshake and 1-RTT
+    # keys take its labels.
+    def negotiate(version)
+      initial = @initial[version] or raise Error::StateError, "no Initial keys of #{format("0x%08x", version.number)}"
+      @version = version
+      @keys[:initial] = initial unless @discarded.include?(:initial)
+    end
+
+    # The version of the packets of `level`: the one 0-RTT started in for
+    # 0-RTT, the one in use for the others.
+    def version_of(level)
+      version = level == :zero_rtt ? @zero_rtt_version : @version
+      version or raise Error::StateError, "no Initial keys yet"
     end
 
     # The keys of `level` in `direction` (:read or :write) from a secret of
@@ -82,14 +119,20 @@ module Raiha::QUIC
     def install(level, direction, secret:, suite:)
       raise ArgumentError, "the Initial keys come from the connection ID" if level == :initial
       raise ArgumentError, "#{level} is discarded" if @discarded.include?(level)
-      keys = @keys.fetch(level)[direction] = Crypto::Keys.derive(suite:, secret:, version: @version)
+      version = version_of(level)
+      keys = @keys.fetch(level)[direction] = Crypto::Keys.derive(suite:, secret:, version:)
       @suite = suite
       return unless level == :one_rtt
-      following = @next_secrets[direction] = Crypto::Keys.next_secret(suite:, secret:, version: @version)
-      @next_read = keys.update(suite:, secret: following, version: @version) if direction == :read
+      following = @next_secrets[direction] = Crypto::Keys.next_secret(suite:, secret:, version:)
+      @next_read = keys.update(suite:, secret: following, version:) if direction == :read
     end
 
-    def read_keys(level) = @keys.fetch(level)[:read]
+    # The keys to read packets of `level` with; of the Initial level, those
+    # of `version` when given, the version of the packet's header.
+    def read_keys(level, version: nil)
+      return @keys.fetch(level)[:read] unless level == :initial && version
+      @initial[version]&.[](:read)
+    end
 
     def write_keys(level) = @keys.fetch(level)[:write]
 
@@ -118,7 +161,8 @@ module Raiha::QUIC
     # Updated Keys"); of AEAD_LIMIT_REACHED when more packets have failed
     # authentication than the integrity limit.
     def open(level, unmasked, now:, pto:)
-      keys = read_keys(level) or return nil
+      header = unmasked.header
+      keys = read_keys(level, version: header.is_a?(Wire::LongHeader) ? header.version : nil) or return nil
       return open_with(keys, unmasked) unless level == :one_rtt
       discard_previous_keys(now)
       number = unmasked.packet_number
@@ -204,7 +248,8 @@ module Raiha::QUIC
     # Forgets the keys of `level` for good (RFC 9001 "Discarding Unused
     # Keys").
     def discard(level)
-      @keys.fetch(level).clear
+      @keys[level] = {}
+      @initial.clear if level == :initial
       @discarded << level unless @discarded.include?(level)
     end
 
@@ -217,9 +262,10 @@ module Raiha::QUIC
       @previous_read = keys.fetch(:read)
       @previous_until = nil
       keys[:read] = following
-      keys[:write] = keys.fetch(:write).update(suite:, secret: @next_secrets.fetch(:write), version: @version)
-      @next_secrets.transform_values! { |secret| Crypto::Keys.next_secret(suite:, secret:, version: @version) }
-      @next_read = keys.fetch(:read).update(suite:, secret: @next_secrets.fetch(:read), version: @version)
+      version = version_of(:one_rtt)
+      keys[:write] = keys.fetch(:write).update(suite:, secret: @next_secrets.fetch(:write), version:)
+      @next_secrets.transform_values! { |secret| Crypto::Keys.next_secret(suite:, secret:, version:) }
+      @next_read = keys.fetch(:read).update(suite:, secret: @next_secrets.fetch(:read), version:)
       @key_phase += 1
       @largest_older = @largest_opened
       @first_sent = nil

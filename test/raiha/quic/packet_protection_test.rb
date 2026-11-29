@@ -11,14 +11,18 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
   CLIENT_SECRET = "c".b * 32
   SERVER_SECRET = "s".b * 32
 
-  def protection(role, &updated) = QUIC::PacketProtection.new(role:, version: QUIC::Version::V1, &updated)
+  def protection(role, &updated) = QUIC::PacketProtection.new(role:, &updated)
+
+  # A PacketProtection with the Initial keys of version 1, which come
+  # before any other.
+  def installed(role, &updated) = protection(role, &updated).tap { _1.install_initial(V::Keys::DCID, versions: [QUIC::Version::V1]) }
 
   def seal(keys) = keys.aead.seal(packet_number: 0, header: "h".b, plaintext: "p".b)
 
   # A server with the 1-RTT keys of CLIENT_SECRET to read and SERVER_SECRET
   # to write.
   def one_rtt_server(&updated)
-    protection(:server, &updated).tap do |server|
+    installed(:server, &updated).tap do |server|
       server.install(:one_rtt, :write, secret: SERVER_SECRET, suite: SUITE)
       server.install(:one_rtt, :read, secret: CLIENT_SECRET, suite: SUITE)
     end
@@ -51,8 +55,8 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
     client = protection(:client)
     server = protection(:server)
     refute client.can_write?(:initial)
-    client.install_initial(V::Keys::DCID)
-    server.install_initial(V::Keys::DCID)
+    client.install_initial(V::Keys::DCID, versions: [QUIC::Version::V1])
+    server.install_initial(V::Keys::DCID, versions: [QUIC::Version::V1])
     c = V::ClientInitial
     plaintext = c::FRAMES.ljust(c::PAYLOAD_LENGTH, "\0".b)
     assert_equal_bin c::PACKET.byteslice(c::HEADER.bytesize..),
@@ -61,8 +65,34 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
     assert_equal seal(server.write_keys(:initial)), seal(client.read_keys(:initial))
   end
 
+  # RFC 9368 "Compatible Version Negotiation": the Initial keys of each
+  # version the connection may change to, each packet opening with those of
+  # its header's version. The version in use writes the Initials and names
+  # the labels of the later keys; 0-RTT stays in the first.
+  def test_initial_keys_of_several_versions
+    v1, v2 = QUIC::Version::V1, QUIC::Version::V2
+    client = protection(:client)
+    client.install_initial(V::Keys::DCID, versions: [v1, v2])
+    initial = ->(version) { QUIC::Crypto::Initial.derive(dcid: V::Keys::DCID, version:) }
+    assert_equal seal(initial.(v1).client), seal(client.write_keys(:initial))
+    assert_equal seal(initial.(v2).server), seal(client.read_keys(:initial, version: v2))
+    assert_equal seal(initial.(v1).server), seal(client.read_keys(:initial, version: v1))
+    assert_equal [v1, v1, v1], %i[initial zero_rtt handshake].map { client.version_of(_1) }
+    client.negotiate(v2)
+    assert_equal seal(initial.(v2).client), seal(client.write_keys(:initial))
+    assert_equal [v2, v1, v2], %i[initial zero_rtt handshake].map { client.version_of(_1) }
+    secret = "s".b * 32
+    client.install(:handshake, :write, secret:, suite: SUITE)
+    assert_equal seal(QUIC::Crypto::Keys.derive(suite: SUITE, secret:, version: v2)), seal(client.write_keys(:handshake))
+    client.install(:zero_rtt, :write, secret:, suite: SUITE)
+    assert_equal seal(QUIC::Crypto::Keys.derive(suite: SUITE, secret:, version: v1)), seal(client.write_keys(:zero_rtt))
+    client.discard(:initial)
+    assert_nil client.read_keys(:initial, version: v1)
+    assert_raises(QUIC::Error::StateError) { protection(:client).tap { _1.install_initial(V::Keys::DCID, versions: [v1]) }.negotiate(v2) }
+  end
+
   def test_secrets_from_tls
-    protection = protection(:client)
+    protection = installed(:client)
     secret = "s".b * 32
     protection.install(:handshake, :write, secret:, suite: SUITE)
     assert protection.can_write?(:handshake)
@@ -273,7 +303,7 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
   def test_the_integrity_limit
     limits = { quic: Raiha::TLS::CipherSuite::Limits.new(confidentiality: nil, integrity: 2) }
     suite = SUITE.with(limits:)
-    server = protection(:server)
+    server = installed(:server)
     server.install(:handshake, :read, secret: CLIENT_SECRET, suite:)
     server.install(:one_rtt, :read, secret: CLIENT_SECRET, suite:)
     header = QUIC::Wire::LongHeader.new(type: :handshake, version: QUIC::Version::V1, dcid: "".b, scid: "".b)
@@ -291,7 +321,7 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
   def limited_server
     limits = { quic: Raiha::TLS::CipherSuite::Limits.new(confidentiality: 3, integrity: nil) }
     suite = SUITE.with(limits:)
-    protection(:server).tap do |server|
+    installed(:server).tap do |server|
       server.install(:one_rtt, :write, secret: SERVER_SECRET, suite:)
       server.install(:one_rtt, :read, secret: CLIENT_SECRET, suite:)
       server.handshake_confirmed!
@@ -337,7 +367,7 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
   # A level discarded stays so.
   def test_discard
     protection = protection(:client)
-    protection.install_initial(V::Keys::DCID)
+    protection.install_initial(V::Keys::DCID, versions: [QUIC::Version::V1])
     protection.discard(:initial)
     refute protection.can_read?(:initial)
     refute protection.can_write?(:initial)
