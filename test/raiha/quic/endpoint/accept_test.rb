@@ -249,7 +249,8 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
     assert_instance_of QUIC::Wire::Retry, packet
     assert packet.authentic?(header.dcid)
     assert_equal header.scid, packet.dcid
-    assert_equal header.dcid, QUIC::RetryToken.verify(packet.token, key: "r".b * 32, address: CLIENT, time: NOW)
+    assert_equal QUIC::RetryToken::Verified.new(original_destination_connection_id: header.dcid, version: 1),
+      QUIC::RetryToken.verify(packet.token, key: "r".b * 32, address: CLIENT, time: NOW)
     again = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid: packet.scid, scid: SCID, token: packet.token)
     keys = QUIC::Crypto::Initial.derive(dcid: packet.scid, version: QUIC::Version::V1).client
     again = QUIC::Wire::Packet.seal(again, packet_number: 1, packet_number_length: 2, payload: "\x01".b.ljust(1200, "\0".b), keys:)

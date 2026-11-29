@@ -94,18 +94,27 @@ class RaihaQUICEndpointServerTest < Minitest::Test
   def test_a_short_first_connection_id
     endpoint = endpoint(config: QUIC::Config.new(**KEYS, connection_id_length: 4))
     assert_equal QUIC::Route::Drop.new(reason: :short_connection_id), endpoint.receive(initial(dcid: "d".b * 7), from: CLIENT, now: 0.0)
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: CLIENT, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: CLIENT, time: NOW)
     assert_instance_of QUIC::Route::Incoming, endpoint.receive(initial(dcid: "r".b * 4, token:), from: CLIENT, now: 0.0)
   end
 
   # RFC 9000 "Address Validation Using Retry Packets": a Retry token shows
   # the address, and carries the client's first Destination Connection ID.
   def test_a_retry_token
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: CLIENT, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: CLIENT, time: NOW)
     route = endpoint.receive(initial(token:), from: CLIENT, now: 0.0)
     assert route.address_validated
     assert_equal "o".b * 8, route.handle.original_destination_connection_id
     assert_equal DCID, route.handle.retry_source_connection_id
+  end
+
+  # RFC 9369 "Compatible Negotiation Requirements": a client changes no
+  # version after a Retry, so an Initial in another version than the
+  # Retry's, though its token verifies, is dropped without a word.
+  def test_a_retry_token_of_another_version
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8,
+      version: QUIC::Version::V2.number, address: CLIENT, time: NOW)
+    assert_equal QUIC::Route::Drop.new(reason: :version_mismatch), endpoint.receive(initial(token:), from: CLIENT, now: 0.0)
   end
 
   # The code of the CONNECTION_CLOSE in the server's Initial packet that
@@ -120,7 +129,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
   # does not verify is answered with INVALID_TOKEN, and nothing is kept.
   def test_a_retry_token_for_another_address
     endpoint = endpoint()
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: SERVER, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: SERVER, time: NOW)
     route = endpoint.receive(initial(token:), from: CLIENT, now: 0.0)
     assert_equal CLIENT, route.transmit.destination
     assert_equal QUIC::ErrorCode::INVALID_TOKEN, close_code(route)
@@ -128,7 +137,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
   end
 
   def test_an_expired_retry_token
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: CLIENT, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: CLIENT, time: NOW)
     later = QUIC::RetryToken::LIFETIME + 1.0
     assert_equal QUIC::ErrorCode::INVALID_TOKEN, close_code(endpoint.receive(initial(token:), from: CLIENT, now: later))
   end

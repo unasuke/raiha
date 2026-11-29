@@ -474,7 +474,7 @@ module Raiha::QUIC
       raise Error::Usage, "an offer after a Retry cannot be retried" if handle.retry_source_connection_id
       raise Error::Usage, "an admitted offer cannot be retried" if handle.admitted?
       token = RetryToken.mint(key: @retry_token_key, original_destination_connection_id: handle.original_destination_connection_id,
-        address: handle.remote, time: wall_clock(now))
+        version: handle.version.number, address: handle.remote, time: wall_clock(now))
       packet = Wire::Retry.new(version: handle.version, dcid: handle.source_connection_id, scid: new_connection_id, token:)
       @transmits << transmit(packet.seal(handle.destination_connection_id), handle.remote, handle.local)
       forget(handle)
@@ -549,12 +549,17 @@ module Raiha::QUIC
       odcid = header.dcid
       retry_scid = nil #: String?
       unless header.token.empty? || header.token.getbyte(0) != RetryToken::KIND
-        odcid = RetryToken.verify(header.token, key: @retry_token_key, address: from, time: wall_clock(now))
-        unless odcid
+        verified = RetryToken.verify(header.token, key: @retry_token_key, address: from, time: wall_clock(now))
+        unless verified
           error = ConnectionError.new(code: ErrorCode::INVALID_TOKEN, frame_type: 0, reason: "", application: false)
           packet = close_packet(header.version, client_dcid: header.dcid, client_scid: header.scid, error:)
           return Route::Respond.new(transmit: transmit(packet, from, to))
         end
+        # RFC 9369 "Compatible Negotiation Requirements": a client changes
+        # no version after a Retry, and a token of another version's is
+        # dropped.
+        return Route::Drop.new(reason: :version_mismatch) if verified.version != header.version.number
+        odcid = verified.original_destination_connection_id
         retry_scid = header.dcid
       end
       return Route::Drop.new(reason: :short_connection_id) if retry_scid.nil? && header.dcid.bytesize < Connection::INITIAL_DCID_LENGTH
