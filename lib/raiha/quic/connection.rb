@@ -148,8 +148,14 @@ module Raiha::QUIC
     # packet numbers follow theirs, an ACK of them is of packets it sent,
     # and their bytes count toward the amplification limit.
     #
-    # Its tickets are bound to the QUIC version, so that a ticket of another
-    # opens on none of it (RFC 9369 "TLS Resumption and NEW_TOKEN Tokens").
+    # The client's Initials came in `original_version`, and the Endpoint
+    # chose `negotiated_version` for the connection by compatible version
+    # negotiation (RFC 9368): the server's Initials, from the first that
+    # carries CRYPTO frames, and its Handshake and 1-RTT packets go in it.
+    # Without them, both are the version of the first Initial that opens.
+    # Its tickets are bound to the version negotiated, so that a ticket of
+    # another opens on none of it (RFC 9369 "TLS Resumption and NEW_TOKEN
+    # Tokens").
     # `anti_replay` is the record of the 0-RTT taken, which a TLS Config that
     # takes 0-RTT needs, and `app_early_data_context` what of the application
     # 0-RTT is taken only if the same of (TLSBinding.server). `issuer` and
@@ -158,27 +164,32 @@ module Raiha::QUIC
     def self.server(config:, tls_config:, keyring:, time:, now:, tracer: nil, keylog: nil, client_hello: nil,
       original_destination_connection_id: nil, retry_source_connection_id: nil, address_validated: false, source_connection_id: nil,
       stateless_reset_token: nil, new_token: nil, anti_replay: nil, app_early_data_context: "".b, issuer: nil, peers: nil, tokens: nil,
-      early_acks: [])
+      early_acks: [], original_version: nil, negotiated_version: nil)
       raise ArgumentError, "app_early_data_context must be a String" unless app_early_data_context.is_a?(String)
-      new(role: :server, config:, now:, time:, remote: nil, tracer:, random: keyring.random, version: config.versions.fetch(0),
+      raise ArgumentError, "original_version and negotiated_version go together" if original_version.nil? != negotiated_version.nil?
+      new(role: :server, config:, now:, time:, remote: nil, tracer:, random: keyring.random, version: original_version, negotiated_version:,
         original_destination_connection_id:,
         retry_source_connection_id:, address_validated:, source_connection_id:, stateless_reset_token:, new_token:,
-        issuer:, peers:, tokens:, early_acks:) do |connection, parameters|
+        issuer:, peers:, tokens:, early_acks:) do |connection, parameters, version|
         TLSBinding.server(connection:, config: tls_config, keyring:, transport_parameters: parameters, time:, client_hello:, tracer:, keylog:,
-          version: config.versions.fetch(0), anti_replay:, app_early_data_context:)
+          version:, anti_replay:, app_early_data_context:)
       end
     end
 
     private_class_method :new
 
-    def initialize(role:, config:, now:, time:, remote:, tracer:, random:, version:, original_destination_connection_id: nil,
+    def initialize(role:, config:, now:, time:, remote:, tracer:, random:, version:, negotiated_version: nil, original_destination_connection_id: nil,
       retry_source_connection_id: nil, address_validated: role == :client, source_connection_id: nil, stateless_reset_token: nil, token: nil,
       new_token: nil, session: nil, issuer: nil, peers: nil, tokens: nil, early_acks: [], &start)
       @role = role
       @config = config
       @random = random
-      @negotiation = role == :client ? Negotiation.client(versions: config.versions, chosen: version, random:) :
-        Negotiation.server(versions: config.versions, deployed: config.deployed, original: version, negotiated: version, random:)
+      # A server made without the versions takes those of the first Initial
+      # that opens (accept_first_initial).
+      @versions_given = !version.nil?
+      chosen = version || config.versions.fetch(0)
+      @negotiation = role == :client ? Negotiation.client(versions: config.versions, chosen:, random:) :
+        server_negotiation(chosen, negotiated_version || chosen)
       @created_at = now
       @time = time
       @tracer = tracer
@@ -281,7 +292,7 @@ module Raiha::QUIC
         parameters = config.transport_parameters(initial_source_connection_id: @source_connection_id,
           version_information: @negotiation.information)
         @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
-        @binding = start.call(self, parameters)
+        @binding = start.call(self, parameters, chosen)
       else
         @destination_connection_id = "".b
       end
@@ -888,7 +899,9 @@ module Raiha::QUIC
       end
       # RFC 9369 "Compatible Negotiation Requirements": a packet of a
       # version this end does not take now is dropped.
-      return dropped(:unsupported, length, now) if header.is_a?(Wire::LongHeader) && !@negotiation.accepts?(header.type, header.version)
+      unless !header.is_a?(Wire::LongHeader) || @negotiation.accepts?(header.type, header.version) || (@binding.nil? && !@versions_given)
+        return dropped(:unsupported, length, now)
+      end
       # RFC 9000 "Datagram Size": a server drops an Initial packet in a
       # datagram under 1200 bytes.
       return dropped(:invalid, length, now) if @role == :server && level == :initial && packet.datagram.bytesize < MIN_INITIAL_DATAGRAM
@@ -963,7 +976,11 @@ module Raiha::QUIC
     # Destination Connection ID; nil for any other packet.
     private def first_initial_keys(header)
       return nil unless header.is_a?(Wire::LongHeader) && header.type == :initial
-      Crypto::Initial.derive(dcid: header.dcid, version: @negotiation.original).client
+      Crypto::Initial.derive(dcid: header.dcid, version: header.version).client
+    end
+
+    private def server_negotiation(original, negotiated)
+      Negotiation.server(versions: @config.versions, deployed: @config.deployed, original:, negotiated:, random: @random)
     end
 
     # The peer's ID this end sends with from now on: the tracer hears when
@@ -983,14 +1000,21 @@ module Raiha::QUIC
       @path.learn(local: to, remote: from)
       @destination_connection_id = header.scid
       @peer_source_connection_id = header.scid
-      @protection.install_initial(header.dcid, versions: [@negotiation.current])
+      @negotiation = server_negotiation(header.version, header.version) unless @versions_given
+      negotiation = @negotiation
+      # RFC 9369 "Compatible Negotiation Requirements": the client's Initials
+      # keep coming in its version until it learns the server's, which every
+      # CRYPTO frame of the server goes in. The Handshake keys, which TLS
+      # gives as it starts, take the labels of the server's.
+      @protection.install_initial(header.dcid, versions: [negotiation.original, negotiation.current].uniq)
+      @protection.negotiate(negotiation.current)
       @original_destination_connection_id ||= header.dcid
       parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
         original_destination_connection_id: @original_destination_connection_id, retry_source_connection_id: @retry_source_connection_id,
         stateless_reset_token: @stateless_reset_token, preferred_address: @issued.preferred_address(@config.preferred_address),
         version_information: @negotiation.information)
       @tracer.parameters_set(owner: :local, parameters:, now: @now) if @tracer # steep:ignore
-      @binding = @start_binding.call(self, parameters)
+      @binding = @start_binding.call(self, parameters, negotiation.current)
     end
 
     # A client takes the Source Connection ID of the server's first Initial

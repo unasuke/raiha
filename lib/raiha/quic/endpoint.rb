@@ -184,8 +184,9 @@ module Raiha::QUIC
         while offset < datagram.bytesize && !failed?
           packet = parse(datagram, offset, dcid_length, versions) or break
           offset = packet.end_offset
-          next unless packet.header.type == :initial
-          next unless packet.header.dcid == @destination_connection_id || packet.header.dcid == @server_connection_id
+          header = packet.header
+          next unless header.is_a?(Wire::LongHeader) && header.type == :initial && header.version == @version
+          next unless header.dcid == @destination_connection_id || header.dcid == @server_connection_id
           unmasked = packet.unmask(keys.header_protection, largest: @largest)
           payload = unmasked.open(keys.aead) or next
           @largest = unmasked.packet_number if @largest.nil? || unmasked.packet_number > @largest # steep:ignore
@@ -230,6 +231,27 @@ module Raiha::QUIC
 
       # The ClientHello once whole, nil before.
       def accepted = @acceptor&.accepted
+
+      # The version for the connection, by compatible version negotiation
+      # (RFC 9368 "Compatible Version Negotiation"), from the version
+      # information of the client's transport parameters: the first of
+      # `config.versions` fully deployed that the client offered and that is
+      # the offer's version or compatible with it. The offer's version when
+      # none is, or the client's Chosen Version is not the offer's, or its
+      # transport parameters do not read, which the connection closes on.
+      def negotiate(config)
+        data = accepted&.extension_data(TransportParameters::Extension::TYPE) or return @version
+        information = begin
+          TransportParameters.decode(data, sender: :client).version_information
+        rescue Wire::Malformed
+          nil
+        end
+        return @version unless information && information.chosen == @version.number
+        config.versions.find do |version|
+          config.deployed.include?(version) && information.available.include?(version.number) &&
+            (version == @version || @version.compatible_with?(version))
+        end || @version
+      end
 
       # The ClientHello, the first time it is whole and asked for.
       def take_client_hello
@@ -424,20 +446,23 @@ module Raiha::QUIC
     # is found from now on by its own connection ID, which the Endpoint
     # chooses and gives the stateless reset token of, and by the one the
     # client chose. It sends the client a token of NEW_TOKEN for its later
-    # connections, once it confirms the handshake. `anti_replay` and
+    # connections, once it confirms the handshake. Its version is the one
+    # the offer negotiates (Handle#negotiate), which the token belongs to
+    # (RFC 9369 "TLS Resumption and NEW_TOKEN Tokens"). `anti_replay` and
     # `app_early_data_context` go to Connection.server, for 0-RTT.
     def accept(handle, tls_config:, keyring:, now:, tracer: nil, keylog: nil, anti_replay: nil, app_early_data_context: "".b)
       pending!(handle)
       accepted = handle.accepted or raise Error::StateError, "the ClientHello of the offer is not whole yet"
       scid = handle.server_connection_id || new_connection_id
       token = StatelessReset.token(key: @stateless_reset_key, connection_id: scid) unless scid.empty?
-      new_token = NewToken.mint(key: @new_token_key, address: handle.remote, version: handle.version.number, time: wall_clock(now),
+      negotiated = handle.negotiate(@config)
+      new_token = NewToken.mint(key: @new_token_key, address: handle.remote, version: negotiated.number, time: wall_clock(now),
         random: @random)
       connection = Connection.server(config: @config, tls_config:, keyring:, time: wall_clock(now), now:, tracer:, keylog:,
         client_hello: accepted, original_destination_connection_id: handle.original_destination_connection_id,
         retry_source_connection_id: handle.retry_source_connection_id, address_validated: handle.address_validated,
         source_connection_id: scid, stateless_reset_token: token, new_token:, anti_replay:, app_early_data_context:, issuer: @issuer,
-        peers: @peers, tokens: @tokens, early_acks: handle.early_acks)
+        peers: @peers, tokens: @tokens, early_acks: handle.early_acks, original_version: handle.version, negotiated_version: negotiated)
       forget(handle)
       add(connection, [scid, handle.destination_connection_id], handle.remote)
       handle.datagrams.each { |datagram, from, to, ecn| connection.receive(datagram, from:, to:, ecn:, now:) }

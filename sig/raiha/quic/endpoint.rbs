@@ -64,6 +64,7 @@ module Raiha::QUIC
       def keep: (String datagram, from: address, to: address?, ecn: ecn | :ce) -> void
       def expired?: (Float now) -> bool
       def admitted?: () -> bool
+      def negotiate: (Config config) -> Version
       def admit: (time: Time, dcid_length: Integer, versions: Array[Version], now: Float) -> void
       def choose_connection_id: (String connection_id) -> String
       def ack_owed?: () -> bool
