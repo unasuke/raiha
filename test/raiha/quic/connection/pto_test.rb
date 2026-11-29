@@ -8,7 +8,7 @@ class RaihaQUICConnectionPtoTest < Minitest::Test
   include QUICPair
 
   def crypto_offsets(datagram, dcid)
-    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8)
+    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     keys = QUIC::Crypto::Initial.derive(dcid:, version: QUIC::Version::V1).client
     payload = packet.unmask(keys.header_protection, largest: nil).open(keys.aead)
     QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto).map(&:offset)
@@ -19,7 +19,7 @@ class RaihaQUICConnectionPtoTest < Minitest::Test
   def test_the_client_hello_again
     client = client_connection
     first = client.transmits(now: 0.0).first.payload
-    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8).header.dcid
+    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     now = client.next_timeout
     assert_in_delta 0.999, now, 0.001
     client.handle_timeout(now:)
@@ -37,7 +37,7 @@ class RaihaQUICConnectionPtoTest < Minitest::Test
     types = []
     offset = 0
     while offset < datagram.bytesize
-      packet = QUIC::Wire::Packet.parse(datagram, offset:, dcid_length: 8)
+      packet = QUIC::Wire::Packet.parse(datagram, offset:, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
       types << (packet.header.is_a?(QUIC::Wire::LongHeader) ? packet.header.type : :one_rtt)
       offset = packet.end_offset
     end

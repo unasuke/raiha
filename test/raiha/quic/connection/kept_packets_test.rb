@@ -12,7 +12,7 @@ class RaihaQUICConnectionKeptPacketsTest < Minitest::Test
     offset = 0
     parts = []
     while offset < datagram.bytesize
-      packet = QUIC::Wire::Packet.parse(datagram, offset:, dcid_length: 8)
+      packet = QUIC::Wire::Packet.parse(datagram, offset:, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
       parts << [packet.header.type, datagram.byteslice(offset...packet.end_offset)]
       offset = packet.end_offset
     end
@@ -38,7 +38,7 @@ class RaihaQUICConnectionKeptPacketsTest < Minitest::Test
     assert client.handshake_complete?
     acks = client.transmits(now: 0.05).flat_map { packets(_1.payload) }.select { _1.first == :handshake }.map(&:last)
     keys = one_rtt_keys(keylog, "CLIENT_HANDSHAKE_TRAFFIC_SECRET")
-    unmasked = QUIC::Wire::Packet.parse(acks.fetch(0), dcid_length: 8).unmask(keys.header_protection, largest: nil)
+    unmasked = QUIC::Wire::Packet.parse(acks.fetch(0), dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     ack = QUIC::Wire::Frame.parse(unmasked.open(keys.aead), packet_type: :handshake, ack_delay_exponent: 3)
       .grep(QUIC::Wire::Frame::Ack).first
     assert_in_delta 0.05, ack.delay, 0.001

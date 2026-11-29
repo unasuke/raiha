@@ -42,7 +42,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
 
   def test_a_first_initial_is_offered
     datagram = client_connection.transmits(now: 0.0).first.payload
-    header = QUIC::Wire::Packet.parse(datagram, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     route = endpoint.receive(datagram, from: CLIENT, to: SERVER, now: 0.0)
     assert_instance_of QUIC::Route::Incoming, route
     assert_equal CLIENT, route.remote
@@ -112,7 +112,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
   # `route` answers a client's Initial to DCID with.
   def close_code(route)
     keys = QUIC::Crypto::Initial.derive(dcid: DCID, version: QUIC::Version::V1).server
-    payload = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8).unmask(keys.header_protection, largest: nil).open(keys.aead)
+    payload = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil).open(keys.aead)
     QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).first.code
   end
 
@@ -213,7 +213,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
     route = endpoint.receive(unsupported(size: 1200), from: CLIENT, to: SERVER, now: 0.0)
     assert_equal CLIENT, route.transmit.destination
     assert_equal SERVER, route.transmit.source
-    negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8)
+    negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     assert_equal QUIC::Wire::VersionNegotiation.new(dcid: SCID, scid: DCID, versions: [QUIC::Version::V1.number]), negotiation
   end
 

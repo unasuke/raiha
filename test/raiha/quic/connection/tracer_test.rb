@@ -98,7 +98,7 @@ class RaihaQUICConnectionTracerTest < Minitest::Test
   def test_no_keys_yet
     tracer = RecordingTracer.new
     client = client_connection(tracer:)
-    scid = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header.scid
+    scid = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     keys = QUIC::Crypto::Keys.derive(suite: TLS::CipherSuite::TLS_AES_128_GCM_SHA256, secret: "s".b * 32, version: QUIC::Version::V1)
     packet = QUIC::Wire::Packet.seal(QUIC::Wire::ShortHeader.new(dcid: scid), packet_number: 0, packet_number_length: 2,
       payload: "\x01".b * 30, keys:)

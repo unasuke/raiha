@@ -19,7 +19,7 @@ class RaihaQUICKnownVulnerabilitiesStreamsTest < Minitest::Test
     first = client.transmits(now: 0.0).first.payload
     server.receive(first, from: CLIENT, now: 0.0)
     reply = server.transmits(now: 0.0)
-    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8).header.scid
+    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     reply.each { client.receive(_1.payload, from: SERVER, now: 0.0) }
     handshake(client, server)
     @number = 1000

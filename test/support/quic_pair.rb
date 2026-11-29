@@ -59,7 +59,7 @@ module QUICPair
   # nil when it does not open with them.
   def server_one_rtt(keylog, datagram, phase:)
     keys = one_rtt_keys(keylog, "SERVER_TRAFFIC_SECRET_0", phase:)
-    unmasked = QUIC::Wire::Packet.parse(datagram, dcid_length: 8).unmask(keys.header_protection, largest: nil)
+    unmasked = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     payload = unmasked.open(keys.aead) or return nil
     [unmasked.header.key_phase, unmasked.packet_number, QUIC::Wire::Frame.parse(payload, packet_type: :one_rtt, ack_delay_exponent: 3)]
   end

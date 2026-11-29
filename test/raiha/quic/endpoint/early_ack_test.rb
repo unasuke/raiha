@@ -26,7 +26,7 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   # A client's ClientHello in two halves, and its first connection ID.
   def halves
     datagram = client_connection.transmits(now: 0.0).first.payload
-    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8)
+    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: QUIC::Version::V1).client
     payload = packet.unmask(keys.header_protection, largest: nil).open(keys.aead)
     hello = QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto).sum("".b, &:data)
@@ -43,7 +43,7 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
     keys = QUIC::Crypto::Initial.derive(dcid: first, version: QUIC::Version::V1).server
     [].tap { |all| endpoint.each_transmit(now: 0.0) { all << _1 } }.map do |transmit|
       assert_equal CLIENT, transmit.destination
-      unmasked = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8).unmask(keys.header_protection, largest: nil)
+      unmasked = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
       frames = QUIC::Wire::Frame.parse(unmasked.open(keys.aead), packet_type: :initial, ack_delay_exponent: 3)
       [unmasked.header, unmasked.packet_number, frames, transmit.payload.bytesize]
     end
@@ -69,7 +69,7 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
     connection = endpoint.accept(handle, tls_config:, keyring: server_keyring(config: tls_config), now: 0.01)
     keys = QUIC::Crypto::Initial.derive(dcid: first, version: QUIC::Version::V1).server
     flight = connection.transmits(now: 0.01).first.payload
-    unmasked = QUIC::Wire::Packet.parse(flight, dcid_length: 8).unmask(keys.header_protection, largest: nil)
+    unmasked = QUIC::Wire::Packet.parse(flight, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     assert_equal [server_id, 1], [unmasked.header.scid, unmasked.packet_number]
   end
 
@@ -131,7 +131,7 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
       original_destination_connection_id: first, retry_source_connection_id: nil, expires_at: 3.0, address_validated: false)
     give = lambda do |datagram|
       handle.keep(datagram, from: CLIENT, to: nil, ecn: :not_ect)
-      handle.admitted? ? handle.read(datagram, time: NOW, dcid_length: 8, versions: QUIC::Version::SUPPORTED, ecn: :not_ect, now: 0.0) : handle.admit(time: NOW, dcid_length: 8, versions: QUIC::Version::SUPPORTED, now: 0.0)
+      handle.admitted? ? handle.read(datagram, time: NOW, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED, ecn: :not_ect, now: 0.0) : handle.admit(time: NOW, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED, now: 0.0)
       handle.choose_connection_id("s".b * 8) unless handle.server_connection_id
       handle.acknowledgment(now: 0.0)
     end

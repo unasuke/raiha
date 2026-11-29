@@ -9,7 +9,7 @@ class RaihaQUICConnectionVersionNegotiationTest < Minitest::Test
   # A client that has sent its first Initial, and the header of it.
   def started
     client = client_connection
-    [client, QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header]
+    [client, QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header]
   end
 
   def negotiation(header, versions: [0x0a0a0a0a], dcid: header.scid, scid: header.dcid)
@@ -47,7 +47,7 @@ class RaihaQUICConnectionVersionNegotiationTest < Minitest::Test
     client = client_connection
     server = server_connection
     first = client.transmits(now: 0.0).first.payload
-    header = QUIC::Wire::Packet.parse(first, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     server.receive(first, from: CLIENT, now: 0.0)
     server.transmits(now: 0.0).each { client.receive(_1.payload, from: SERVER, now: 0.0) }
     client.receive(negotiation(header), from: SERVER, now: 0.01)

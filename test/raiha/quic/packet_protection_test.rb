@@ -41,7 +41,7 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
     header = QUIC::Wire::ShortHeader.new(dcid: "".b, key_phase: bit)
     packet = QUIC::Wire::Packet.seal(header, packet_number: number, packet_number_length: 4, payload: "\x01".b * 20,
       keys: keys_at(CLIENT_SECRET, phase))
-    unmasked = QUIC::Wire::Packet.parse(packet, dcid_length: 0).unmask(server.read_keys(:one_rtt).header_protection, largest: nil)
+    unmasked = QUIC::Wire::Packet.parse(packet, dcid_length: 0, versions: Raiha::QUIC::Version::SUPPORTED).unmask(server.read_keys(:one_rtt).header_protection, largest: nil)
     server.open(:one_rtt, unmasked, now:, pto: 1.0)
   end
 
@@ -278,7 +278,7 @@ class RaihaQUICPacketProtectionTest < Minitest::Test
     server.install(:one_rtt, :read, secret: CLIENT_SECRET, suite:)
     header = QUIC::Wire::LongHeader.new(type: :handshake, version: QUIC::Version::V1, dcid: "".b, scid: "".b)
     forged = QUIC::Wire::Packet.seal(header, packet_number: 0, packet_number_length: 4, payload: "\x01".b * 20, keys: keys_at(SERVER_SECRET, 0))
-    unmasked = QUIC::Wire::Packet.parse(forged, dcid_length: 0).unmask(server.read_keys(:handshake).header_protection, largest: nil)
+    unmasked = QUIC::Wire::Packet.parse(forged, dcid_length: 0, versions: Raiha::QUIC::Version::SUPPORTED).unmask(server.read_keys(:handshake).header_protection, largest: nil)
     assert_nil server.open(:handshake, unmasked, now: 0.0, pto: 1.0)
     assert_nil open_one_rtt(server, 1, phase: 1, bit: 0)
     assert open_one_rtt(server, 2, phase: 0)

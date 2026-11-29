@@ -44,7 +44,7 @@ module Raiha::QUIC
       # supported as UnsupportedVersion. The first two fill the datagram.
       # The versions supported are `versions`, those the endpoint is
       # configured with.
-      def self.parse(datagram, offset: 0, dcid_length:, versions: Version::SUPPORTED)
+      def self.parse(datagram, offset: 0, dcid_length:, versions:)
         reader = Reader.new(datagram, offset)
         first = reader.u8
         if first & 0x80 == 0

@@ -11,7 +11,7 @@ class RaihaQUICConnectionEarlyAckTest < Minitest::Test
   # The client's first Initial, and its header.
   def first_initial
     datagram = client_connection.transmits(now: 0.0).first.payload
-    [datagram, QUIC::Wire::Packet.parse(datagram, dcid_length: 8).header]
+    [datagram, QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header]
   end
 
   # The client's Initial packet `packet_number` to the server with `frames`,
@@ -32,7 +32,7 @@ class RaihaQUICConnectionEarlyAckTest < Minitest::Test
     assert_equal 3 * datagram.bytesize - 50, server.path.amplification_budget
     keys = QUIC::Crypto::Initial.derive(dcid: header.dcid, version: QUIC::Version::V1).server
     sent = server.transmits(now: 0.0).first.payload
-    assert_equal 1, QUIC::Wire::Packet.parse(sent, dcid_length: 8).unmask(keys.header_protection, largest: nil).packet_number
+    assert_equal 1, QUIC::Wire::Packet.parse(sent, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil).packet_number
   end
 
   # An ACK of the early ACK's packet is of one the connection sent; without

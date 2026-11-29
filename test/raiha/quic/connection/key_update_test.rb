@@ -19,7 +19,7 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
     server = server_connection(tracer:)
     server.receive(client.transmits(now: 0.0).first.payload, from: CLIENT, now: 0.0)
     reply = server.transmits(now: 0.0)
-    server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8).header.scid
+    server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     reply.each { client.receive(_1.payload, from: SERVER, now: 0.0) }
     now = handshake(client, server)
     events(server)

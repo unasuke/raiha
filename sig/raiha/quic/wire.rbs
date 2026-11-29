@@ -112,7 +112,7 @@ module Raiha::QUIC
       SAMPLE_OFFSET: Integer
 
       def self.seal: (header header, packet_number: Integer, packet_number_length: Integer, payload: String, keys: Crypto::Keys) -> String
-      def self.parse: (String datagram, ?offset: Integer, dcid_length: Integer, ?versions: Array[Version]) -> (Parsed | VersionNegotiation | Retry | UnsupportedVersion)
+      def self.parse: (String datagram, ?offset: Integer, dcid_length: Integer, versions: Array[Version]) -> (Parsed | VersionNegotiation | Retry | UnsupportedVersion)
 
       private def self.connection_id: (Reader reader) -> String
 

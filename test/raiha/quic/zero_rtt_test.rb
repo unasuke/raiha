@@ -169,11 +169,11 @@ class RaihaQUICZeroRTTTest < Minitest::Test
   def client_at_the_server_initial
     client = client(session:, early_data: true)
     sent = client.transmits(now: LATER)
-    odcid = QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8).header.dcid
+    odcid = QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     server = server()
     sent.each { |transmit| server.receive(transmit.payload, from: CLIENT, now: LATER) }
     datagram = server.transmits(now: LATER).first.payload
-    initial = QUIC::Wire::Packet.parse(datagram, dcid_length: 8)
+    initial = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     client.receive(datagram.byteslice(0, initial.end_offset), from: SERVER, now: LATER)
     [client, QUIC::Config.new.transport_parameters(initial_source_connection_id: initial.header.scid, original_destination_connection_id: odcid)]
   end
@@ -219,6 +219,6 @@ class RaihaQUICZeroRTTTest < Minitest::Test
     exchange(client, server(app_early_data_context: "other".b, tracer:), now: LATER)
     assert_equal :rejected, client.zero_rtt_state
     assert_equal [:early_data_context_mismatch], tracer.values.grep(TLS::Trace::EarlyDataRejected).map(&:reason)
-    refute_includes client.transmits(now: LATER + 1).map { |t| QUIC::Wire::Packet.parse(t.payload, dcid_length: 8).header.type }, :zero_rtt
+    refute_includes client.transmits(now: LATER + 1).map { |t| QUIC::Wire::Packet.parse(t.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.type }, :zero_rtt
   end
 end

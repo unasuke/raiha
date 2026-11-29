@@ -38,7 +38,7 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
 
   # The ClientHello a client's first Initial carries.
   def client_hello(datagram)
-    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8)
+    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: QUIC::Version::V1).client
     payload = packet.unmask(keys.header_protection, largest: nil).open(keys.aead)
     QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto).sum("".b, &:data)
@@ -58,7 +58,7 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   # connection ID.
   def split_client_hello
     first = client_connection.transmits(now: 0.0).first.payload
-    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8).header.dcid
+    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     hello = client_hello(first)
     half = hello.bytesize / 2
     [0, 1].map do |part|
@@ -101,7 +101,7 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   # anyone who saw the first can make, does not end the offer.
   def test_nothing_more_is_read_once_the_client_hello_is_whole
     first = client_connection.transmits(now: 0.0).first.payload
-    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8).header.dcid
+    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     endpoint = endpoint()
     handle = endpoint.receive(first, from: CLIENT, now: 0.0).handle
     endpoint.admit(handle, now: 0.0)
@@ -151,7 +151,7 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
       route = endpoint.receive(client_connection(random:).transmits(now: 0.0).first.payload, from: CLIENT, to: SERVER, now: 0.0)
       accept(endpoint, endpoint.admit(route.handle, now: 0.0).handle)
       ids = []
-      endpoint.each_transmit(now: 0.0) { ids << QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8).header.scid }
+      endpoint.each_transmit(now: 0.0) { ids << QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid }
       ids.uniq
     end
     assert_equal [["g".b * 8], ["h".b * 8]], issued
@@ -240,12 +240,12 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   def test_retry
     client = client_connection
     first = client.transmits(now: 0.0).first.payload
-    header = QUIC::Wire::Packet.parse(first, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     endpoint = QUIC::Endpoint.server(config: QUIC::Config.new(retry_token_key: "r".b * 32), random: Random.new(3), time: NOW, now: 0.0)
     endpoint.retry(endpoint.receive(first, from: CLIENT, to: SERVER, now: 0.0).handle, now: 0.0)
     sent = [].tap { |all| endpoint.each_transmit(now: 0.0) { all << _1 } }
     assert_equal [[CLIENT, SERVER]], sent.map { [_1.destination, _1.source] }
-    packet = QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8)
+    packet = QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     assert_instance_of QUIC::Wire::Retry, packet
     assert packet.authentic?(header.dcid)
     assert_equal header.scid, packet.dcid
@@ -304,7 +304,7 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
     keys = QUIC::Crypto::Initial.derive(dcid:, version: QUIC::Version::V1).server
     [].tap { |sent| endpoint.each_transmit(now: 0.0) { sent << _1 } }.map do |transmit|
       assert_equal CLIENT, transmit.destination
-      payload = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8).unmask(keys.header_protection, largest: nil).open(keys.aead)
+      payload = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil).open(keys.aead)
       QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3)
     end
   end

@@ -42,7 +42,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
       client.handle_timeout(now:)
       sent = client.transmits(now:)
     end
-    [QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8).header, now]
+    [QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header, now]
   end
 
   def test_a_handshake_after_a_retry
@@ -57,7 +57,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   # with its token, and carry the ClientHello again.
   def test_the_initials_after_a_retry
     client = client_connection
-    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header
+    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     retry_packet = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: first.scid, scid: "r".b * 8, token: "t".b)
     client.receive(retry_packet.seal(first.dcid), from: SERVER, now: 0.01)
     header, now = next_initial(client, now: 0.01)
@@ -128,7 +128,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
 
   def test_retries_the_client_does_not_take
     client = client_connection
-    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header
+    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     forged = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: first.scid, scid: "f".b * 8, token: "f".b)
     client.receive(forged.seal("x".b * 8), from: SERVER, now: 0.01)
     header, now = next_initial(client, now: 0.01)
@@ -145,7 +145,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
     client = client_connection
     server = server_connection
     first = client.transmits(now: 0.0).first.payload
-    header = QUIC::Wire::Packet.parse(first, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     server.receive(first, from: CLIENT, now: 0.0)
     server.transmits(now: 0.0).each { client.receive(_1.payload, from: SERVER, now: 0.0) }
     retry_packet = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: header.scid, scid: "r".b * 8, token: "t".b)

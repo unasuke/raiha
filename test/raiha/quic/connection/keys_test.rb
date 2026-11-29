@@ -25,8 +25,8 @@ class RaihaQUICConnectionKeysTest < Minitest::Test
     server.receive(first, from: CLIENT, now: 0.0)
     reply = server.transmits(now: 0.0).first.payload
     client.receive(reply, from: SERVER, now: 0.0)
-    client_header = QUIC::Wire::Packet.parse(first, dcid_length: 8).header
-    server_header = QUIC::Wire::Packet.parse(reply, dcid_length: 8).header
+    client_header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
+    server_header = QUIC::Wire::Packet.parse(reply, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     now = handshake(client, server)
     closed(client)
     closed(server)
@@ -48,7 +48,7 @@ class RaihaQUICConnectionKeysTest < Minitest::Test
     first = client.transmits(now: 0.0).first.payload
     server.receive(first, from: CLIENT, now: 0.0)
     client.receive(server.transmits(now: 0.0).first.payload, from: SERVER, now: 0.0)
-    header = QUIC::Wire::Packet.parse(first, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     close = "\x1c\x00\x00\x00".b
     client.receive(forged_initial(odcid: header.dcid, dcid: header.scid, role: :server, payload: close), from: SERVER, now: 0.0)
     server.receive(forged_initial(odcid: header.dcid, dcid: header.dcid, role: :client, payload: close), from: CLIENT, now: 0.0)

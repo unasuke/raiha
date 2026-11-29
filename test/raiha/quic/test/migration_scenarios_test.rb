@@ -131,7 +131,7 @@ class RaihaQUICTestMigrationScenariosTest < Minitest::Test
     moved_at = net.now
     first_at, first = sent.find { |_, datagram| datagram.destination == PREFERRED }
     assert_operator first_at - confirmed_at, :>=, 0.04
-    assert_equal preferred_id(tracer), QUIC::Wire::Packet.parse(first.payload, dcid_length: 8).header.dcid
+    assert_equal preferred_id(tracer), QUIC::Wire::Packet.parse(first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     probes = frames_with(tracer, preferred_id(tracer), before: moved_at)
     refute_empty probes
     assert probes.all? { |frame| PROBING.any? { frame.is_a?(_1) } }

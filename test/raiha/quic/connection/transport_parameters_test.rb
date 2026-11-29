@@ -61,9 +61,9 @@ class RaihaQUICConnectionTransportParametersTest < Minitest::Test
     client = client_connection(source_connection_id: "c".b * 8)
     server = server_connection(source_connection_id: "s".b * 8, stateless_reset_token: "t".b * 16, tracer:)
     first = client.transmits(now: 0.0).first.payload
-    assert_equal "c".b * 8, QUIC::Wire::Packet.parse(first, dcid_length: 8).header.scid
+    assert_equal "c".b * 8, QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     server.receive(first, from: CLIENT, now: 0.0)
-    assert_equal "s".b * 8, QUIC::Wire::Packet.parse(server.transmits(now: 0.0).first.payload, dcid_length: 8).header.scid
+    assert_equal "s".b * 8, QUIC::Wire::Packet.parse(server.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     assert_equal "t".b * 16, tracer.of(:parameters_set).find { _1[:owner] == :local }[:parameters].stateless_reset_token
   end
 

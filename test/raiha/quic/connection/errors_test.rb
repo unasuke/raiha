@@ -12,7 +12,7 @@ class RaihaQUICConnectionErrorsTest < Minitest::Test
   # A second Initial from the client, sealed with its Initial keys, with
   # `payload` for frames.
   def initial(client_datagram, payload, packet_number: 1)
-    first = QUIC::Wire::Packet.parse(client_datagram, dcid_length: 8)
+    first = QUIC::Wire::Packet.parse(client_datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     keys = QUIC::Crypto::Initial.derive(dcid: first.header.dcid, version: QUIC::Version::V1).client
     packet = QUIC::Wire::Packet.seal(first.header, packet_number:, packet_number_length: 1, payload: payload.ljust(1200, "\0".b), keys:)
     packet

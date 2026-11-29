@@ -85,7 +85,7 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
     server.receive(packet(keylog, *padded(ping), number: 1000), from: CLIENT, to: PREFERRED, now:)
     server.handle_timeout(now: now + 0.03)
     transmits = server.transmits(now: now + 0.03)
-    assert_equal ["c0000001"], transmits.select { _1.source == PREFERRED }.map { QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8).header.dcid }
+    assert_equal ["c0000001"], transmits.select { _1.source == PREFERRED }.map { QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid }
     datagrams = transmits.map do |transmit|
       [transmit.source, server_one_rtt(keylog, transmit.payload, phase: 0)&.last&.grep(QUIC::Wire::Frame::PathChallenge)&.first&.data]
     end

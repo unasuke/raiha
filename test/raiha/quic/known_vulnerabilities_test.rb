@@ -84,7 +84,7 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
     keyring = TLS::Keyring.server(config: tls_config, identities: [long], random: Random.new(2))
     server = QUIC::Connection.server(config: QUIC::Config.new, tls_config:, keyring:, time: NOW, now: 0.0)
     first = client_connection.transmits(now: 0.0).first.payload
-    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8).header.dcid
+    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     server.receive(first, from: CLIENT, now: 0.0)
     sent = server.transmits(now: 0.0).sum { _1.payload.bytesize }
     coalesced = (2..5).map { ping(dcid:, packet_number: _1, size: 300) }.join
@@ -101,9 +101,9 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
     client = client_connection
     server = server_connection
     first = client.transmits(now: 0.0).first.payload
-    header = QUIC::Wire::Packet.parse(first, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     server.receive(first, from: CLIENT, now: 0.0)
-    server_id = QUIC::Wire::Packet.parse(server.transmits(now: 0.0).first.payload, dcid_length: 8).header.scid
+    server_id = QUIC::Wire::Packet.parse(server.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     retry_packet = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: server_id, scid: "r".b * 8, token: "t".b).seal(header.scid)
     negotiation = QUIC::Wire::VersionNegotiation.new(dcid: server_id, scid: header.scid, versions: [0x0a0a0a0a]).encode
     server.receive(retry_packet, from: CLIENT, now: 0.01)

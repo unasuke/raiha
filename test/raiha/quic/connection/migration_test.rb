@@ -40,7 +40,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
     now += 0.03
     server.handle_timeout(now:)
     first = server.transmits(now:).first.payload
-    [server, keylog, QUIC::Wire::Packet.parse(first, dcid_length: 8).header.dcid, now]
+    [server, keylog, QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid, now]
   end
 
   # A client's 1-RTT packet to `dcid` with `frames`.
@@ -52,7 +52,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # Destination Connection ID and frames, PADDING left out.
   def sent(server, keylog, now)
     server.transmits(now:).map do |transmit|
-      dcid = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8).header.dcid
+      dcid = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
       frames = server_one_rtt(keylog, transmit.payload, phase: 0)&.last || []
       [transmit.destination, transmit.payload.bytesize, dcid, frames.reject { _1.is_a?(QUIC::Wire::Frame::Padding) }]
     end

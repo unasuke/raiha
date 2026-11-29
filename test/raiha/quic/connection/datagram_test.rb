@@ -16,7 +16,7 @@ class RaihaQUICConnectionDatagramTest < Minitest::Test
     first = client.transmits(now: 0.0)
     first.each { server.receive(_1.payload, from: CLIENT, now: 0.0) }
     reply = server.transmits(now: 0.0)
-    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8).header.scid
+    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     reply.each { client.receive(_1.payload, from: SERVER, now: 0.0) }
     now = exchange(client, server, now: handshake(client, server), rounds: 3)
     [client, server].each { |connection| connection.each_event { nil } }

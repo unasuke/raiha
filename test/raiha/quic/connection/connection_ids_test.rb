@@ -12,10 +12,10 @@ class RaihaQUICConnectionConnectionIDsTest < Minitest::Test
     @client = client_connection(keylog: @keylog)
     @server = server_connection
     first = @client.transmits(now: 0.0).first.payload
-    @client_id = QUIC::Wire::Packet.parse(first, dcid_length: 8).header.scid
+    @client_id = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     @server.receive(first, from: CLIENT, now: 0.0)
     reply = @server.transmits(now: 0.0)
-    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8).header.scid
+    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     reply.each { @client.receive(_1.payload, from: SERVER, now: 0.0) }
     handshake(@client, @server)
     @number = 1000
@@ -30,7 +30,7 @@ class RaihaQUICConnectionConnectionIDsTest < Minitest::Test
   # each, and their frames.
   def server_packets(now: 0.2)
     @server.transmits(now:).filter_map do |transmit|
-      dcid = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8).header.dcid
+      dcid = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
       opened = server_one_rtt(@keylog, transmit.payload, phase: 0) or next
       [dcid, opened.last]
     end
