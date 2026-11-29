@@ -717,11 +717,11 @@ module Raiha::QUIC
 
     # RFC 9000 "Version Negotiation": a packet of a version not supported,
     # in a datagram large enough to start a connection, is answered with
-    # the versions that are, and a reserved one (RFC 9368 "Incompatible
+    # the versions offered, and a reserved one (RFC 9368 "Incompatible
     # Version Negotiation").
     private def negotiate(packet, datagram, from, to)
       return Route::Drop.new(reason: :too_short) if datagram.bytesize < Connection::MIN_INITIAL_DATAGRAM
-      versions = [*@config.versions.map(&:number), Version.reserved(@random)]
+      versions = [*@config.offered.map(&:number), Version.reserved(@random)]
       Route::Respond.new(transmit: transmit(packet.negotiation(versions).encode, from, to))
     end
 

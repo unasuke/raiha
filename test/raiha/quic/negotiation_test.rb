@@ -15,7 +15,7 @@ class RaihaQUICNegotiationTest < Minitest::Test
 
   def client = QUIC::Negotiation.client(versions: [V1], chosen: V1, random: FIXED)
 
-  def server(original: V1) = QUIC::Negotiation.server(versions: [V1], original:, negotiated: original, random: FIXED)
+  def server(original: V1) = QUIC::Negotiation.server(versions: [V1], deployed: [V1], original:, negotiated: original, random: FIXED)
 
   def assert_violation(reason, violation)
     assert_equal [QUIC::ErrorCode::VERSION_NEGOTIATION_ERROR, QUIC::CryptoStream::FRAME_TYPE, reason],
@@ -27,6 +27,15 @@ class RaihaQUICNegotiationTest < Minitest::Test
     assert_equal VI.new(chosen: 1, available: [1, RESERVED]), server.information
     assert_equal V1, client.current
     assert_nil client.negotiated
+  end
+
+  # RFC 9368: a server's Available Versions are those fully deployed, and
+  # empty, with no reserved version to hide it, when none is.
+  def test_a_server_offers_the_versions_fully_deployed
+    v2 = QUIC::Version::V2
+    assert_equal [v2.number, V1.number, RESERVED],
+      QUIC::Negotiation.server(versions: [v2, V1], deployed: [v2, V1], original: V1, negotiated: V1, random: FIXED).available
+    assert_equal [], QUIC::Negotiation.server(versions: [v2, V1], deployed: [], original: V1, negotiated: V1, random: FIXED).available
   end
 
   def test_a_server_checks_the_client_chose_its_initials_version

@@ -178,7 +178,7 @@ module Raiha::QUIC
       @config = config
       @random = random
       @negotiation = role == :client ? Negotiation.client(versions: config.versions, chosen: version, random:) :
-        Negotiation.server(versions: config.versions, original: version, negotiated: version, random:)
+        Negotiation.server(versions: config.versions, deployed: config.deployed, original: version, negotiated: version, random:)
       @created_at = now
       @time = time
       @tracer = tracer

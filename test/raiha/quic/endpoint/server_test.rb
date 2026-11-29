@@ -228,6 +228,15 @@ class RaihaQUICEndpointServerTest < Minitest::Test
     assert_equal [2, 0x0a0a_0a0a], [negotiation.versions.size, negotiation.versions.last & 0x0f0f_0f0f]
   end
 
+  # RFC 9368 "Server Deployments of QUIC": the versions offered, while a
+  # version is being added, are fewer than those taken.
+  def test_the_versions_offered
+    config = QUIC::Config.new(**KEYS, versions: [QUIC::Version::V2, QUIC::Version::V1], offered_versions: [QUIC::Version::V1])
+    route = endpoint(config:).receive(unsupported(size: 1200), from: CLIENT, to: SERVER, now: 0.0)
+    negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    assert_equal [QUIC::Version::V1.number], negotiation.versions[0...-1]
+  end
+
   def test_an_unknown_version_in_a_small_datagram
     assert_equal QUIC::Route::Drop.new(reason: :too_short), endpoint.receive(unsupported(size: 1199), from: CLIENT, now: 0.0)
   end

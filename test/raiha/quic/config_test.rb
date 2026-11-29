@@ -50,6 +50,25 @@ class RaihaQUICConfigTest < Minitest::Test
     assert_equal 0, Config.new(connection_id_length: 0).connection_id_length
   end
 
+  # RFC 9368 "Server Deployments of QUIC": the versions offered are some
+  # of those accepted, and those fully deployed some of those offered, none
+  # at all among them. Unset, each is the set above it.
+  def test_versions_of_a_deployment
+    v1, v2 = QUIC::Version::V1, QUIC::Version::V2
+    both = Config.new(versions: [v2, v1])
+    assert_equal [[v2, v1], [v2, v1], nil, nil], [both.offered, both.deployed, both.offered_versions, both.deployed_versions]
+    adding = Config.new(versions: [v2, v1], offered_versions: [v1])
+    assert_equal [[v1], [v1]], [adding.offered, adding.deployed]
+    removing = Config.new(versions: [v2, v1], deployed_versions: [])
+    assert_equal [[v2, v1], []], [removing.offered, removing.deployed]
+    assert Ractor.shareable?(Config.new(versions: [v2, v1], offered_versions: [v2, v1], deployed_versions: [v1]))
+    [{ versions: [v1], offered_versions: [v2] }, { versions: [v2, v1], offered_versions: [] },
+     { versions: [v2, v1], offered_versions: [v1, v1] }, { versions: [v2, v1], offered_versions: [v1], deployed_versions: [v2] },
+     { versions: [v1], deployed_versions: [v2] }, { versions: [v1], deployed_versions: [v1, v1] }].each do |fields|
+      assert_raises(ArgumentError, fields.inspect) { Config.new(**fields) }
+    end
+  end
+
   # The receive windows can grow from the initial ones.
   def test_windows
     assert_raises(ArgumentError) { Config.new(initial_max_stream_data_bidi_remote: 7 * 1024 * 1024) }

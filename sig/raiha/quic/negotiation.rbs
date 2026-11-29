@@ -15,7 +15,8 @@ module Raiha::QUIC
     def initialize: (role: :client | :server, versions: Array[Version], original: Version, chosen: Version, negotiated: Version?, available: Array[Integer],
                      reacted: bool) -> void
     def self.client: (versions: Array[Version], chosen: Version, random: Crypto::_Random) -> Negotiation
-    def self.server: (versions: Array[Version], original: Version, negotiated: Version, random: Crypto::_Random) -> Negotiation
+    def self.server: (versions: Array[Version], deployed: Array[Version], original: Version, negotiated: Version,
+                      random: Crypto::_Random) -> Negotiation
 
     def current: () -> Version
     def information: () -> TransportParameters::VersionInformation
