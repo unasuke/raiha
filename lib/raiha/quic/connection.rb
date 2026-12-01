@@ -285,17 +285,8 @@ module Raiha::QUIC
       # The connection IDs the peer issued, from its transport parameters
       # on.
       @peer_ids = nil #: PeerConnectionIDs?
-      if role == :client
-        @destination_connection_id = random.bytes(INITIAL_DCID_LENGTH).b
-        @original_destination_connection_id = @destination_connection_id
-        @protection.install_initial(@destination_connection_id, versions: @negotiation.initial_versions)
-        parameters = config.transport_parameters(initial_source_connection_id: @source_connection_id,
-          version_information: @negotiation.information)
-        @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
-        @binding = start.call(self, parameters, chosen)
-      else
-        @destination_connection_id = "".b
-      end
+      @destination_connection_id = "".b
+      start_attempt(now) if role == :client
     end
 
     # The version the connection is in: the one it started in until a
@@ -1020,6 +1011,19 @@ module Raiha::QUIC
         version_information: @negotiation.information)
       @tracer.parameters_set(owner: :local, parameters:, now: @now) if @tracer # steep:ignore
       @binding = @start_binding.call(self, parameters, negotiation.current)
+    end
+
+    # A client's attempt to connect in the version its negotiation is in: a
+    # first Destination Connection ID of its own, the Initial keys from it,
+    # and TLS started with the transport parameters.
+    private def start_attempt(now)
+      @destination_connection_id = @random.bytes(INITIAL_DCID_LENGTH).b
+      @original_destination_connection_id = @destination_connection_id
+      @protection.install_initial(@destination_connection_id, versions: @negotiation.initial_versions)
+      parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
+        version_information: @negotiation.information)
+      @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
+      @binding = @start_binding.call(self, parameters, @negotiation.chosen)
     end
 
     # RFC 9369 "Compatible Negotiation Requirements": a client learns the
