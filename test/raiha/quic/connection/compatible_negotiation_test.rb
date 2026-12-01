@@ -86,4 +86,93 @@ class RaihaQUICConnectionCompatibleNegotiationTest < Minitest::Test
   def test_misuse
     assert_raises(ArgumentError) { server_connection(original_version: V1) }
   end
+
+  TICKET_KEY = "\x1a".b * 32
+
+  # A handshake of `client` through a server Endpoint of `config`, which
+  # takes every offer; gives the connection, the headers of the long header
+  # packets each way, and the client's events.
+  def connect(client, config:, now: 0.0, tls_config: server_config(ticket_key: TICKET_KEY, max_early_data_size: 1))
+    endpoint = QUIC::Endpoint.server(config:, random: Random.new(3), time: NOW, now:)
+    connection = nil
+    sent = { client: [], server: [] }
+    record = ->(side, payload) { sent[side].concat(long_headers(payload)) }
+    30.times do
+      break if client.handshake_confirmed? && connection&.handshake_confirmed?
+      client.transmits(now:).each do |transmit|
+        record.(:client, transmit.payload)
+        case (route = endpoint.receive(transmit.payload, from: CLIENT, to: SERVER, now:))
+        in QUIC::Route::Incoming(handle:)
+          hello = endpoint.admit(handle, now:)
+          connection = endpoint.accept(hello.handle, tls_config:, keyring: server_keyring(config: tls_config), now:,
+            anti_replay: TLS::AntiReplay::Memory.new(now: NOW, warmup: false), app_early_data_context: "app".b) if hello
+        else route
+        end
+      end
+      endpoint.each_transmit(now:) do |transmit|
+        record.(:server, transmit.payload)
+        client.receive(transmit.payload, from: SERVER, now:)
+      end
+      now += 0.001
+    end
+    events = [].tap { |all| client.each_event { all << _1 } }
+    [connection, sent, events]
+  end
+
+  def long_headers(datagram)
+    headers = []
+    offset = 0
+    while offset < datagram.bytesize
+      packet = QUIC::Wire::Packet.parse(datagram, offset:, dcid_length: 8, versions: QUIC::Version::SUPPORTED)
+      break unless packet.is_a?(QUIC::Wire::Packet::Parsed)
+      headers << packet.header if packet.header.is_a?(QUIC::Wire::LongHeader)
+      offset = packet.end_offset
+    end
+    headers
+  end
+
+  # RFC 9369 "Compatible Negotiation Requirements": a client that starts
+  # in version 1 and offers 2 is taken to 2 by a server that prefers it.
+  # The client's Initials go in 2 once it learns it, and its 0-RTT would
+  # stay in 1; the server's packets with CRYPTO frames are all in 2.
+  def test_a_client_follows_the_server_to_version_2
+    client = client_connection(config: QUIC::Config.new(versions: [V1, V2]))
+    server, sent, events = connect(client, config: QUIC::Config.new(versions: [V2, V1]))
+    assert client.handshake_confirmed?
+    assert_nil client.close_reason
+    assert_equal [V2, V2], [client.version, server.version]
+    assert_equal V1, sent[:client].first.version
+    assert_equal [V2], sent[:client].drop_while { _1.version == V1 }.map(&:version).uniq
+    assert_equal [V2], sent[:server].select { _1.type == :handshake }.map(&:version).uniq
+    assert_equal [V2], events.grep(QUIC::Event::SessionTicket).map { _1.session.version }.uniq.map { QUIC::Version.find(_1) }
+  end
+
+  # A client of version 1 alone stays in it, though the server prefers 2.
+  def test_a_client_of_version_1_alone
+    client = client_connection
+    server, sent, = connect(client, config: QUIC::Config.new(versions: [V2, V1]))
+    assert client.handshake_confirmed?
+    assert_equal [V1, V1], [client.version, server.version]
+    assert_equal [V1], (sent[:client] + sent[:server]).map(&:version).uniq
+  end
+
+  # RFC 9368 "Interaction with 0-RTT": a ticket of version 1 resumes
+  # nothing on a server that changes to 2; the 0-RTT goes in 1 and is
+  # turned down, and the new tickets are of 2.
+  def test_0rtt_of_version_1_when_the_server_changes_to_2
+    first = client_connection(config: QUIC::Config.new(versions: [V1, V2]))
+    _, _, events = connect(first, config: QUIC::Config.new(versions: [V1]))
+    session = events.grep(QUIC::Event::SessionTicket).first.session
+    assert_equal V1.number, session.version
+    client = client_connection(config: QUIC::Config.new(versions: [V1, V2]), session:, early_data: true, now: 1.0, time: NOW + 1)
+    assert_equal :pending, client.zero_rtt_state
+    stream = client.open_stream
+    client.stream_write(stream, "early", fin: true)
+    _, sent, events = connect(client, config: QUIC::Config.new(versions: [V2, V1]), now: 1.0)
+    assert_equal V2, client.version
+    assert_equal :rejected, client.zero_rtt_state
+    assert_equal [V1], sent[:client].select { _1.type == :zero_rtt }.map(&:version).uniq
+    refute events.grep(QUIC::Event::Connected).first.handshake.resumed
+    assert_equal [V2.number], events.grep(QUIC::Event::SessionTicket).map { _1.session.version }.uniq
+  end
 end

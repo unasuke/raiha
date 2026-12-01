@@ -127,6 +127,7 @@ module Raiha::QUIC
                      ?stateless_reset_token: String?, ?token: String?,
                      ?new_token: String?, ?session: Session?, ?issuer: _Issuer?, ?peers: _Peers?, ?tokens: _Tokens?,
                      ?early_acks: Array[EarlyAck]) { (Connection, TransportParameters, Version) -> TLSBinding } -> void
+    def version: () -> Version
     def zero_rtt_state: () -> (:disabled | :pending | :accepted | :rejected)
     def stream_early_data?: (Integer stream_id) -> bool
     def acknowledge_zero_rtt_rejection: () -> nil
@@ -176,6 +177,7 @@ module Raiha::QUIC
     private def open_kept: (Float now) -> void
     private def authenticate_connection_ids: (TransportParameters parameters) -> void
     private def first_initial_keys: (Wire::header header) -> Crypto::Keys?
+    private def learn_version: (Wire::header header, Array[Wire::Frame::t] frames) -> void
     private def server_negotiation: (Version original, Version negotiated) -> Negotiation
     private def accept_first_initial: (Wire::LongHeader header, address from, address? to) -> void
     private def adopt_peer_connection_id: (Wire::LongHeader header, Float now) -> void

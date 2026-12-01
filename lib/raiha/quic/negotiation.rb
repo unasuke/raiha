@@ -15,9 +15,12 @@ module Raiha::QUIC
   # a Version Negotiation packet of a downgrade (RFC 9368 "Version
   # Downgrade Prevention"), and a reserved version would hide it.
   class Negotiation < Data.define(:role, :versions, :original, :chosen, :negotiated, :available, :reacted)
-    # A client's first attempt, in `chosen`.
+    # A client's first attempt, in `chosen`. It offers `chosen` and the
+    # versions of `versions` compatible with it, in the order of `versions`
+    # (RFC 9368 "Version Information").
     def self.client(versions:, chosen:, random:)
-      available = [chosen.number, Version.reserved(random)].freeze
+      offered = versions.select { |version| version == chosen || chosen.compatible_with?(version) }
+      available = [*offered.map(&:number), Version.reserved(random)].freeze
       new(role: :client, versions:, original: chosen, chosen:, negotiated: nil, available:, reacted: false)
     end
 
@@ -32,6 +35,21 @@ module Raiha::QUIC
 
     # The version in use.
     def current = negotiated || chosen
+
+    # The versions a client may get the server's Initials in, whose Initial
+    # keys it makes before the server's first opens: the one it started in,
+    # then those it offered compatible with it. A server's are the client's
+    # version and the one it chose.
+    def initial_versions
+      return [original, current].uniq if role == :server
+      [chosen, *versions.select { |version| available.include?(version.number) && chosen.compatible_with?(version) }]
+    end
+
+    # A client learns the version negotiated: the server's first Initial
+    # that opens in another version than the one it started in, or one in
+    # that version that carries a CRYPTO frame (RFC 9369 "Compatible
+    # Negotiation Requirements").
+    def learn(version) = with(negotiated: version)
 
     # The version information this end sends: a client's Chosen Version is
     # the one its attempt started in, a server's the Negotiated Version.

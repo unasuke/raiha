@@ -288,7 +288,7 @@ module Raiha::QUIC
       if role == :client
         @destination_connection_id = random.bytes(INITIAL_DCID_LENGTH).b
         @original_destination_connection_id = @destination_connection_id
-        @protection.install_initial(@destination_connection_id, versions: [@negotiation.current])
+        @protection.install_initial(@destination_connection_id, versions: @negotiation.initial_versions)
         parameters = config.transport_parameters(initial_source_connection_id: @source_connection_id,
           version_information: @negotiation.information)
         @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
@@ -297,6 +297,10 @@ module Raiha::QUIC
         @destination_connection_id = "".b
       end
     end
+
+    # The version the connection is in: the one it started in until a
+    # client learns the one the server chose (RFC 9368).
+    def version = @negotiation.current
 
     # Whether TLS has completed the handshake on this end.
     def handshake_complete? = @handshake_complete
@@ -832,7 +836,7 @@ module Raiha::QUIC
       @retry_source_connection_id = packet.scid
       use_peer_connection_id(packet.scid, now)
       @token = packet.token
-      @protection.install_initial(packet.scid, versions: [@negotiation.current])
+      @protection.install_initial(packet.scid, versions: @negotiation.initial_versions)
       Recovery::Duty.dispatch(@recovery.on_retry(now:), to: self)
       nil
     end
@@ -918,6 +922,7 @@ module Raiha::QUIC
       return dropped(:rejected, length, now) if moved && level == :one_rtt && unmasked.packet_number > moved && !preferred_local?(to)
       accept_first_initial(header, from, to) if first && header.is_a?(Wire::LongHeader)
       frames = Wire::Frame.parse(payload, packet_type: level, ack_delay_exponent: peer_ack_delay_exponent(level))
+      learn_version(header, frames) if @role == :client && level == :initial
       largest = @recovery.largest_received(level)
       processed = @recovery.on_packet_received(packet_type: level, packet_number: unmasked.packet_number, ecn:,
         ack_eliciting: frames.any?(&:ack_eliciting?), now:, received_at:)
@@ -1006,7 +1011,7 @@ module Raiha::QUIC
       # keep coming in its version until it learns the server's, which every
       # CRYPTO frame of the server goes in. The Handshake keys, which TLS
       # gives as it starts, take the labels of the server's.
-      @protection.install_initial(header.dcid, versions: [negotiation.original, negotiation.current].uniq)
+      @protection.install_initial(header.dcid, versions: negotiation.initial_versions)
       @protection.negotiate(negotiation.current)
       @original_destination_connection_id ||= header.dcid
       parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
@@ -1015,6 +1020,19 @@ module Raiha::QUIC
         version_information: @negotiation.information)
       @tracer.parameters_set(owner: :local, parameters:, now: @now) if @tracer # steep:ignore
       @binding = @start_binding.call(self, parameters, negotiation.current)
+    end
+
+    # RFC 9369 "Compatible Negotiation Requirements": a client learns the
+    # version from the server's first Initial that opens in another version
+    # than the one it started in, or from one in that version with a CRYPTO
+    # frame, before it takes the frames; it sends its Initials in that
+    # version from then on, and the keys TLS gives take its labels.
+    private def learn_version(header, frames)
+      return if @negotiation.negotiated || !header.is_a?(Wire::LongHeader)
+      version = header.version
+      return if version == @negotiation.chosen && frames.none?(Wire::Frame::Crypto)
+      @negotiation = @negotiation.learn(version)
+      @protection.negotiate(version)
     end
 
     # A client takes the Source Connection ID of the server's first Initial

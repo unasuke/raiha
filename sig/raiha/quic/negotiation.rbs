@@ -19,6 +19,8 @@ module Raiha::QUIC
                       random: Crypto::_Random) -> Negotiation
 
     def current: () -> Version
+    def initial_versions: () -> Array[Version]
+    def learn: (Version version) -> Negotiation
     def information: () -> TransportParameters::VersionInformation
     def accepts?: (Wire::LongHeader::packet_type type, Version version) -> bool
     def check: (TransportParameters::VersionInformation? information) -> Violation?
