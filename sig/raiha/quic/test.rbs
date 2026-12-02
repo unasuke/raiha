@@ -169,8 +169,11 @@ module Raiha::QUIC::Test
                    ::Raiha::QUIC::ecn | :ce ecn) -> instance
   end
 
-  # What a network carries datagrams between.
+  # What a network carries datagrams between. A network keeps nodes as hash
+  # keys.
   interface _Node
+    include ::Hash::_Key
+
     def receive: (String payload, from: ::Raiha::QUIC::address, to: ::Raiha::QUIC::address?,
                   ecn: ::Raiha::QUIC::ecn | :ce, now: Float) -> top
     def each_transmit: (now: Float) { (::Raiha::QUIC::Transmit) -> void } -> top
