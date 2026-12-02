@@ -1,0 +1,9 @@
+# rbs 4.2 declares the forms of Array#[]= that take an array as
+# `[T < _ToAry[E]] (..., T array) -> T`, and steep 2.1 does not resolve an
+# upper bound that names the class's own type parameter, so no array is
+# accepted there. The form raiha uses is added with `| ...`, as in
+# string.rbs.
+class Array[unchecked out E]
+  def []=: (int start, int length, Array[E] array) -> Array[E]
+         | ...
+end

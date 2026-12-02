@@ -37,14 +37,30 @@ gems:
     revision: 2ae09016cae5c8b26a76a3126575e0875b4e06c3
     remote: https://github.com/ruby/gem_rbs_collection.git
     repo_dir: gems
+- name: dbm
+  version: '0'
+  source:
+    type: stdlib
 - name: digest
   version: '0'
   source:
     type: stdlib
+- name: drb
+  version: '2.2'
+  source:
+    type: git
+    name: ruby/gem_rbs_collection
+    revision: 4f0b7f0eeb14f833cad145d8b22444ec5cb7be4d
+    remote: https://github.com/ruby/gem_rbs_collection.git
+    repo_dir: gems
 - name: ech_config
   version: 0.0.4
   source:
     type: rubygems
+- name: erb
+  version: '0'
+  source:
+    type: stdlib
 - name: fileutils
   version: '0'
   source:
@@ -133,6 +149,18 @@ gems:
   version: 1.9.0
   source:
     type: rubygems
+- name: pstore
+  version: '0.2'
+  source:
+    type: git
+    name: ruby/gem_rbs_collection
+    revision: 4f0b7f0eeb14f833cad145d8b22444ec5cb7be4d
+    remote: https://github.com/ruby/gem_rbs_collection.git
+    repo_dir: gems
+- name: psych
+  version: '0'
+  source:
+    type: stdlib
 - name: racc
   version: '1.8'
   source:
@@ -226,6 +254,18 @@ gems:
   source:
     type: stdlib
 - name: strscan
+  version: '0'
+  source:
+    type: stdlib
+- name: terminal-table
+  version: '4.0'
+  source:
+    type: git
+    name: ruby/gem_rbs_collection
+    revision: 4f0b7f0eeb14f833cad145d8b22444ec5cb7be4d
+    remote: https://github.com/ruby/gem_rbs_collection.git
+    repo_dir: gems
+- name: tsort
   version: '0'
   source:
     type: stdlib

@@ -51,7 +51,7 @@ module Raiha::TLS
         context.time = now
         context.flags = @verify_flags unless @verify_flags.zero?
         context.purpose = PURPOSES.fetch(purpose)
-        return failure(ALERTS.fetch(context.error, :bad_certificate)) unless context.verify # steep:ignore
+        return failure(ALERTS.fetch(context.error, :bad_certificate)) unless context.verify
         if purpose == :server && (server_name.nil? || !HostName.match?(leaf, server_name))
           return failure(:bad_certificate)
         end
