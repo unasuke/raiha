@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - QUIC version 1 (RFC 9000, RFC 9001, RFC 9002): streams, DATAGRAM frames (RFC 9221), 0-RTT and resumption, Retry, connection migration and preferred addresses, path MTU discovery, ECN, NewReno and CUBIC
+- QUIC version 2 (RFC 9369) and version negotiation (RFC 9368), compatible and incompatible: a client starts in version 2 and falls back to version 1, and a server can roll a version out in steps with `offered_versions` and `deployed_versions` ([#11](https://github.com/unasuke/raiha/pull/11))
 - HTTP/3 (RFC 9114) with QPACK (RFC 9204) and extensible priorities (RFC 9218)
 - TLS 1.3, for QUIC and over TCP
 - A sans-I/O core: the protocols do no I/O, and you drive them from your own socket loop
