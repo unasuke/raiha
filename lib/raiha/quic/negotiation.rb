@@ -105,14 +105,39 @@ module Raiha::QUIC
     # A client closes when the server's Chosen Version is not the version in
     # use, or not one it offered. A server that switched versions supports
     # RFC 9368, and one that sends no version information did not.
+    #
+    # After it reacted to a Version Negotiation packet, it closes on none,
+    # but that a server of version 1 alone sends none, which stands for
+    # version 1 offered alone (RFC 9368 "Special Handling for QUIC Version
+    # 1"), and on Available Versions that would not have led it to the
+    # version it started again in, had a Version Negotiation packet listed
+    # them and the version negotiated, none at all among them (RFC 9368
+    # "Version Downgrade Prevention").
     private def client_check(information)
       if information.nil?
-        format("no version_information from a server that switched to 0x%08x", current.number) if current != chosen
-      elsif information.chosen != current.number
+        return "no version_information after a Version Negotiation" if reacted && chosen != Version::V1
+        return format("no version_information from a server that switched to 0x%08x", current.number) if !reacted && current != chosen
+        return nil unless reacted
+        information = TransportParameters::VersionInformation.new(chosen: Version::V1.number, available: [Version::V1.number])
+      end
+      if information.chosen != current.number
         format("the server's chosen version 0x%08x is not 0x%08x, the version in use", information.chosen, current.number)
       elsif !available.include?(information.chosen)
         format("the server's chosen version 0x%08x is none of those offered", information.chosen)
+      elsif reacted
+        downgrade(information.available)
       end
+    end
+
+    # Why the server's Available Versions show a downgrade to a client that
+    # reacted to a Version Negotiation packet, nil when they do not.
+    private def downgrade(server_versions)
+      return "no available versions after a Version Negotiation" if server_versions.empty?
+      listed = [*server_versions, current.number]
+      selected = versions.find { |version| listed.include?(version.number) }
+      return nil if selected.nil? || selected == chosen
+      format("a Version Negotiation of %s would have led to 0x%08x, not 0x%08x",
+        listed.map { |number| format("0x%08x", number) }.join(", "), selected.number, chosen.number)
     end
   end
 end

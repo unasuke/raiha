@@ -108,4 +108,43 @@ class RaihaQUICConnectionIncompatibleNegotiationTest < Minitest::Test
     types = client.transmits(now: 10.01).flat_map { header_of(_1.payload).then { |header| [header.type, header.version] } }
     assert_equal [:initial, V1], types.first(2)
   end
+
+  # A client whose first Initial an attacker answered with a forged
+  # Version Negotiation listing `versions`, connected then to `endpoint`.
+  def forged(client, endpoint, versions)
+    first = header_of(client.transmits(now: 0.0).first.payload)
+    client.receive(negotiation(first, versions), from: SERVER, now: 0.0)
+    connect(client, endpoint, now: 0.001)
+    client.close_reason
+  end
+
+  def client_of(*versions) = client_connection(config: QUIC::Config.new(versions:))
+
+  # RFC 9368 "Version Downgrade Prevention": a forged Version Negotiation
+  # that turns a client of versions 2 and 1 to 1, with a server that has
+  # both, ends with VERSION_NEGOTIATION_ERROR.
+  def test_a_forged_version_negotiation
+    error = forged(client_of(V2, V1), endpoint(versions: [V1, V2]), [V1.number])
+    assert_equal QUIC::ErrorCode::VERSION_NEGOTIATION_ERROR, error&.code
+    assert_match(/would have led to 0x6b3343cf, not 0x00000001/, error.reason)
+  end
+
+  # Without the version information the reaction needs.
+  def test_no_available_versions_after_a_version_negotiation
+    error = forged(client_of(V2, V1), endpoint(versions: [V1, V2], deployed_versions: []), [V1.number])
+    assert_equal [QUIC::ErrorCode::VERSION_NEGOTIATION_ERROR, "no available versions after a Version Negotiation"], [error&.code, error&.reason]
+  end
+
+  # A Version Negotiation that a server of version 1 alone sent, with no
+  # version information from it, is no downgrade (RFC 9368 "Special
+  # Handling for QUIC Version 1").
+  def test_a_server_of_version_1_alone
+    silent = Class.new(QUIC::Config) { define_method(:transport_parameters) { |**options| super(**options).with(version_information: nil) } }
+    client = client_of(V2, V1)
+    endpoint = QUIC::Endpoint.server(config: silent.new(versions: [V1]), random: Random.new(3), time: NOW, now: 0.0)
+    connect(client, endpoint)
+    assert client.handshake_complete?
+    assert_nil client.close_reason
+    assert_equal V1, client.version
+  end
 end

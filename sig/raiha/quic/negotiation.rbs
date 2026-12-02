@@ -28,5 +28,6 @@ module Raiha::QUIC
 
     private def server_check: (TransportParameters::VersionInformation? information) -> String?
     private def client_check: (TransportParameters::VersionInformation? information) -> String?
+    private def downgrade: (Array[Integer] server_versions) -> String?
   end
 end

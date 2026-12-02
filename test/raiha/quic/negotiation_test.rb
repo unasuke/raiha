@@ -101,4 +101,36 @@ class RaihaQUICNegotiationTest < Minitest::Test
     assert switched.accepts?(:handshake, v2)
     refute switched.accepts?(:handshake, V1)
   end
+
+  # A client of versions 2 and 1 that reacted to a Version Negotiation
+  # packet and started again in `chosen`.
+  def reacted(chosen = V1) = QUIC::Negotiation.client(versions: [QUIC::Version::V2, V1], chosen: QUIC::Version::V2, random: FIXED)
+    .react(chosen, random: FIXED)
+
+  def test_reacting_to_a_version_negotiation
+    negotiation = reacted
+    assert negotiation.reacted
+    assert_equal [QUIC::Version::V2, V1, nil], [negotiation.original, negotiation.chosen, negotiation.negotiated]
+    assert_equal [QUIC::Version::V2.number, 1, RESERVED], negotiation.available
+  end
+
+  # RFC 9368 "Version Downgrade Prevention", after a Version Negotiation.
+  def test_a_client_that_reacted_checks_the_server_versions
+    v2 = QUIC::Version::V2
+    assert_nil reacted.check(VI.new(chosen: 1, available: [1]))
+    assert_violation "no available versions after a Version Negotiation", reacted.check(VI.new(chosen: 1, available: []))
+    assert_violation "a Version Negotiation of 0x00000001, 0x6b3343cf, 0x00000001 would have led to 0x6b3343cf, not 0x00000001",
+      reacted.check(VI.new(chosen: 1, available: [1, v2.number]))
+    # A reserved version in them leads nowhere.
+    assert_nil reacted.check(VI.new(chosen: 1, available: [1, RESERVED]))
+    assert_violation "no version_information after a Version Negotiation",
+      QUIC::Negotiation.client(versions: [V1, v2], chosen: V1, random: FIXED).react(v2, random: FIXED).check(nil)
+  end
+
+  # RFC 9368 "Special Handling for QUIC Version 1": a server of version 1
+  # alone sends no version information, which stands for version 1 offered
+  # alone.
+  def test_a_server_of_version_1_alone_after_a_version_negotiation
+    assert_nil reacted.check(nil)
+  end
 end
