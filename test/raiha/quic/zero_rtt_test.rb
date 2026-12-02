@@ -253,4 +253,15 @@ class RaihaQUICZeroRTTTest < Minitest::Test
     assert_equal [:early_data_context_mismatch], tracer.values.grep(TLS::Trace::EarlyDataRejected).map(&:reason)
     refute_includes client.transmits(now: LATER + 1).map { |t| QUIC::Wire::Packet.parse(t.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.type }, :zero_rtt
   end
+
+  # A server that rejects 0-RTT may allow less than the session remembers:
+  # the client then keeps to the server's limits.
+  def test_the_limits_after_a_rejection_are_the_servers
+    client = client(session:, early_data: true)
+    client.stream_write(client.open_stream, "early", fin: true)
+    exchange(client, server(app_early_data_context: "other".b, config: QUIC::Config.new(initial_max_data: 1000)), now: LATER)
+    assert_equal :rejected, client.zero_rtt_state
+    client.acknowledge_zero_rtt_rejection
+    assert_equal 1000, client.stream_write(client.open_stream, "x".b * 100_000, fin: false)
+  end
 end

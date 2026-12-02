@@ -112,6 +112,10 @@ class RaihaQUICConnectionIncompatibleNegotiationTest < Minitest::Test
     assert_equal [:version_negotiation], [].tap { |all| client.each_event { all << _1 } }.grep(QUIC::Event::ZeroRttRejected).map(&:reason)
     types = client.transmits(now: 10.01).flat_map { header_of(_1.payload).then { |header| [header.type, header.version] } }
     assert_equal [:initial, V1], types.first(2)
+    # The limits of the session went with it: no stream opens until the
+    # new server's transport parameters come.
+    client.acknowledge_zero_rtt_rejection
+    assert_nil client.open_stream
   end
 
   # A client whose first Initial an attacker answered with a forged

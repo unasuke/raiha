@@ -151,7 +151,10 @@ module Raiha::QUIC
     # A client's 0-RTT was rejected (RFC 9001 "Accepting and Rejecting
     # 0-RTT"): the streams this end opened are gone with what they wrote,
     # which went in 0-RTT packets, and their IDs are given again from 0.
-    # The peer opened none yet.
+    # The peer opened none yet. The limits the session remembered no longer
+    # hold, and the peer's own come with its transport parameters: a server
+    # that rejects 0-RTT may allow less, as may the server of another
+    # version a Version Negotiation packet sends the client to.
     def roll_back_own_streams
       own = @role == :server ? SERVER_INITIATED : 0
       gone = (@senders.keys | @receivers.keys).select { |stream_id| stream_id & SERVER_INITIATED == own }
@@ -164,6 +167,9 @@ module Raiha::QUIC
       end
       @opened[own] = 0
       @opened[own | UNIDIRECTIONAL] = 0
+      @peer_parameters = nil
+      @peer_max_data = 0
+      @peer_max_streams = { bidi: 0, uni: 0 }
       @written = 0
       @buffered = 0
       @connection_blocked = false
