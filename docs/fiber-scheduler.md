@@ -286,7 +286,7 @@ end
 | `connect_timeout:` | `5.0` | Seconds to wait for each address's handshake. |
 | `qlog_dir:` | `nil` | A directory to write a qlog of each connection tried to. See [qlog.md](qlog.md). |
 | `session:` | `nil` | A ticket to resume. See [Resumption and 0-RTT](#resumption-and-0-rtt). |
-| `token:` | `nil` | An address validation token from an earlier connection. |
+| `token:` | `nil` | An address validation token from an earlier connection, a `Raiha::QUIC::Token`. |
 | `early_data:` | `false` | Send requests in 0-RTT when the ticket allows it. |
 
 When no address completes a handshake, `connect` raises `Runtime::ConnectError`. Its `errors` has `[address, error]` for each address tried: the `Raiha::QUIC::ClosedError` of a connection that closed or ran out of time, or the error of a name that did not resolve.
@@ -376,7 +376,7 @@ end
 A connection that resumes an earlier one skips the server's certificate, and may send requests in 0-RTT, before the handshake completes.
 
 - `client.tickets` gives the session tickets the server sent, each a `Raiha::HTTP3::Session` that carries the server's SETTINGS too. There are none until the server's SETTINGS have arrived. The newest is last.
-- `session.tokens` gives the address validation tokens the server sent in NEW_TOKEN frames, newest last. A connection that presents one need not have its address validated again.
+- `session.tokens` gives the address validation tokens the server sent in NEW_TOKEN frames, newest last, each a `Raiha::QUIC::Token` (`to_h` and `Raiha::QUIC::Token.from_h` turn one into plain values and back). A connection that presents one need not have its address validated again.
 - Pass a ticket as `session:` and a token as `token:` to `Client.connect`. Each is for one connection only: using one again links the connections for anyone watching, so drop it once used.
 - With `early_data: true` and a ticket that allows 0-RTT, the block is given the session at once, and the requests it makes go in 0-RTT. While 0-RTT goes, HTTP/3 keeps to the SETTINGS stored in the ticket.
 

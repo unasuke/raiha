@@ -237,14 +237,25 @@ To exchange DATAGRAM frames (RFC 9221), both ends set `max_datagram_frame_size` 
 
 `conn.close_reason` is `nil` while the connection is open, then the `Raiha::QUIC::ConnectionError` it closed with: `code`, `reason`, `application`, and `frame_type` (`nil` for an application error). `Event::Closed` carries the same, with `by_peer`. A connection also closes on its own at its idle timeout (`max_idle_timeout`), or on a stateless reset from the peer.
 
-## Resumption and 0-RTT
+## Versions
+
+A connection is in one of the `versions` of its `Raiha::QUIC::Config`: version 1 (`Raiha::QUIC::Version::V1`) or version 2 (`Raiha::QUIC::Version::V2`, RFC 9369). [configuration.md](configuration.md#versions) tells how to choose them. `conn.version` is the version the connection is in. A client's is the one it started in until the server's Initial shows that the server chose another.
+
+The versions are negotiated as RFC 9368 describes, with nothing for you to do:
+
+- Compatible negotiation: a client offers the versions of its config in the `version_information` transport parameter, and a server switches the connection to the first of its own `versions` that the client offers, within the handshake.
+- Incompatible negotiation: a server's endpoint answers an Initial of a version it does not take with a Version Negotiation packet (`Route::Respond`), listing `offered_versions`. The client starts again, in the same `Connection`, in the first of its `versions` that the packet lists. 0-RTT sent before is rejected (`Event::ZeroRttRejected` with reason `:version_negotiation`), and the new attempt neither resumes nor carries a token.
+- Each end checks the version information of the other, and closes with `VERSION_NEGOTIATION_ERROR` when it shows that an attacker forced a version on the connection.
+
 
 A client keeps what the server sends for later connections:
 
 - `Event::SessionTicket` gives a `Raiha::QUIC::Session`. `session.to_h` and `Raiha::QUIC::Session.from_h` turn it into plain values and back, for storing.
-- `Event::NewToken` gives a token that lets a later connection skip address validation.
+- `Event::NewToken` gives a `Raiha::QUIC::Token`, which lets a later connection skip address validation. `token.to_h` and `Raiha::QUIC::Token.from_h` turn it into plain values and back.
 
 Pass them to a later `connect(..., session:, token:)` to resume, and add `early_data: true` to send 0-RTT. What streams and DATAGRAM frames carry before the handshake completes then goes in 0-RTT packets. An attacker can replay 0-RTT, so send in it only what is safe to repeat. Use each ticket and token for one connection only.
+
+A session and a token belong to the version of the connection they came on (`session.version`, `token.version`, RFC 9369). A client given a session starts in its version. When that version is not one of the config's `versions`, the session goes unused and the tracer's `session_ignored` hears of it. A token of another version than the one the client starts in goes unused too (`token_ignored`). A server that switches a resumed connection to another version rejects its 0-RTT, and the tickets it then gives are of the new version.
 
 `conn.zero_rtt_state` is `:disabled`, `:pending` while 0-RTT goes, then `:accepted` or `:rejected`. On a rejection, `Event::ZeroRttRejected` comes and the streams opened in 0-RTT are gone; until you call `conn.acknowledge_zero_rtt_rejection`, those streams and `open_stream` raise `Raiha::QUIC::Error::ZeroRttRejected`. What to send again is up to you.
 

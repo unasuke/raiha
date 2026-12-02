@@ -126,8 +126,8 @@ A `priority` header field in the request (`[["priority", "u=5, i"]]`, RFC 9218) 
 The class below keeps the responses of many requests on one connection by stream ID, and the session tickets and tokens the server gives for later connections:
 
 - `Raiha::QUIC::Event::SessionTicket` gives a ticket as a `Raiha::QUIC::Session`. For HTTP/3 it goes with the server's SETTINGS, as `Raiha::HTTP3::Session.new(quic:, settings: http3.peer_settings)`, since requests in 0-RTT keep to the SETTINGS the ticket remembers. A server without ticket keys sends none.
-- `Raiha::QUIC::Event::NewToken` gives a token, which spares a later connection the server's address validation.
-- `Raiha::HTTP3::Session#to_h` and `Raiha::HTTP3::Session.from_h` turn a ticket into plain values and back, to keep it where you like. Use each ticket and token for one connection only, since using one again links the connections for anyone watching.
+- `Raiha::QUIC::Event::NewToken` gives a `Raiha::QUIC::Token`, which spares a later connection the server's address validation.
+- `Raiha::HTTP3::Session#to_h` and `Raiha::HTTP3::Session.from_h` turn a ticket into plain values and back, to keep it where you like, as `Raiha::QUIC::Token#to_h` and `Raiha::QUIC::Token.from_h` do a token. Use each ticket and token for one connection only, since using one again links the connections for anyone watching.
 
 A later connection gives them to `Raiha::QUIC::Connection.client(session: ticket.quic, token:, early_data: true)` and to `Raiha::HTTP3::Connection.client(remembered: ticket.settings)` when `quic.zero_rtt_state` is `:pending`. It may then open streams and send requests at once, in 0-RTT, which an attacker can replay: send only requests that are safe to repeat.
 

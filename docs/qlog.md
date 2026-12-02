@@ -49,6 +49,7 @@ QUIC events:
 
 - `quic:packet_sent`, `quic:packet_received` (with the frames of each packet), `quic:packet_dropped`, `quic:packet_lost`
 - `quic:parameters_set`, `quic:recovery_parameters_set`, `quic:recovery_metrics_updated`, `quic:congestion_state_updated`, `quic:timer_updated`
+- `quic:version_information`: the versions the client offers, those the server takes or lists in a Version Negotiation packet, and the version chosen. `version_information` in `quic:parameters_set` and the versions are hex, as in a packet header.
 - `quic:ecn_state_updated`, `quic:mtu_updated`, `quic:connection_id_updated`, `quic:migration_state_updated`, `quic:key_updated`
 - `quic:connection_data_blocked_updated`, `quic:stream_data_blocked_updated`
 
