@@ -67,6 +67,11 @@ class RaihaQUICConnectionIncompatibleNegotiationTest < Minitest::Test
     assert_equal V1, client.version
     offers = tracer.of(:parameters_set).select { _1[:owner] == :local }.map { _1[:parameters].version_information }
     assert_equal [V2.number, V1.number], offers.map(&:chosen)
+    # The tracer hears of each attempt and of the Version Negotiation.
+    told = tracer.of(:version_information)
+    assert_equal [V2.number, V1.number, V1.number], told.map { _1[:chosen_version] }
+    assert_equal [V2.number, V1.number], told[1][:client_versions]
+    assert_equal [V1.number, 0x1a2a_3a4a], told[1][:server_versions]
   end
 
   # RFC 9368 "Version Downgrade Prevention": once it reacted, the client

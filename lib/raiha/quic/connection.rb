@@ -642,6 +642,10 @@ module Raiha::QUIC
     def peer_transport_parameters(data)
       parameters = TransportParameters.decode(data, sender: @role == :client ? :server : :client)
       authenticate_connection_ids(parameters)
+      if @tracer && @role == :server
+        @tracer.version_information(server_versions: @config.versions.map(&:number), # steep:ignore
+          client_versions: parameters.version_information&.available, chosen_version: @negotiation.current.number, now: @now)
+      end
       violation = @negotiation.check(parameters.version_information) and raise violation
       check_zero_rtt_limits(parameters)
       @peer_ids = PeerConnectionIDs.new(@destination_connection_id, stateless_reset_token: parameters.stateless_reset_token,
@@ -813,6 +817,10 @@ module Raiha::QUIC
         return dropped(:general, length, now)
       end
       version = @config.versions.find { |candidate| packet.versions.include?(candidate.number) }
+      if @tracer
+        @tracer.version_information(client_versions: @config.versions.map(&:number), server_versions: packet.versions, # steep:ignore
+          chosen_version: version&.number, now:)
+      end
       return start_over_after_version_negotiation(version, now) if version
       reason = "the server takes none of the versions offered, but #{packet.versions.map { |version| format("0x%08x", version) }.join(", ")}"
       error = ConnectionError.new(code: ErrorCode::CONNECTION_REFUSED, frame_type: 0, reason:, application: false)
@@ -1065,7 +1073,10 @@ module Raiha::QUIC
       @protection.install_initial(@destination_connection_id, versions: @negotiation.initial_versions)
       parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
         version_information: @negotiation.information)
-      @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
+      if @tracer
+        @tracer.version_information(client_versions: @negotiation.available, chosen_version: @negotiation.chosen.number, now:) # steep:ignore
+        @tracer.parameters_set(owner: :local, parameters:, now:) # steep:ignore
+      end
       @binding = @start_binding.call(self, parameters, @negotiation.chosen)
     end
 
@@ -1080,6 +1091,8 @@ module Raiha::QUIC
       return if version == @negotiation.chosen && frames.none?(Wire::Frame::Crypto)
       @negotiation = @negotiation.learn(version)
       @protection.negotiate(version)
+      return unless @tracer && version != @negotiation.chosen
+      @tracer.version_information(client_versions: @negotiation.available, chosen_version: version.number, now: @now) # steep:ignore
     end
 
     # A client takes the Source Connection ID of the server's first Initial

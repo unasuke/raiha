@@ -134,8 +134,23 @@ module Raiha::QUIC
         event(now, "quic:migration_state_updated", data.compact)
       end
 
+      # Versions are hex, as in a packet header; version_information too.
       def parameters_set(owner:, parameters:, now:)
-        event(now, "quic:parameters_set", { owner: owner.to_s, **values(parameters.to_h.compact) })
+        fields = parameters.to_h.compact
+        information = fields.delete(:version_information)
+        data = { owner: owner.to_s, **values(fields) } #: Hash[Symbol, json]
+        if information.is_a?(TransportParameters::VersionInformation)
+          data[:version_information] = { chosen_version: version(information.chosen), available_versions: information.available.map { version(_1) } }
+        end
+        event(now, "quic:parameters_set", data)
+      end
+
+      def version_information(now:, client_versions: nil, server_versions: nil, chosen_version: nil)
+        data = {
+          client_versions: client_versions&.map { version(_1) }, server_versions: server_versions&.map { version(_1) },
+          chosen_version: chosen_version&.then { version(_1) }
+        } #: Hash[Symbol, json]
+        event(now, "quic:version_information", data.compact)
       end
 
       # A key update changes the 1-RTT keys of both directions; no key goes
@@ -157,7 +172,7 @@ module Raiha::QUIC
       private def packet(name, header, frames, raw_length, now)
         fields = {
           packet_type: PACKET_TYPES.fetch(header.packet_type), packet_number: header.packet_number,
-          version: header.version&.then { format("%08x", _1) }, dcid: hex(header.dcid), scid: header.scid&.then { hex(_1) },
+          version: header.version&.then { version(_1) }, dcid: hex(header.dcid), scid: header.scid&.then { hex(_1) },
           key_phase: header.key_phase
         } #: Hash[Symbol, json]
         data = { header: fields.compact, frames: frames&.map { |frame| frame(frame) }, raw: { length: raw_length } } #: Hash[Symbol, json]
@@ -184,6 +199,8 @@ module Raiha::QUIC
 
       # `fields` as qlog values: times in milliseconds, bytes as hex, data
       # as its length, Symbols as Strings.
+      private def version(number) = format("%08x", number)
+
       private def values(fields)
         fields.to_h do |name, value|
           case value

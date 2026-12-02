@@ -54,11 +54,13 @@ module Raiha::QUIC
       def connection_id_updated: (owner: :local | :remote, old: String, new: String, now: Float) -> void
       def migration_state_updated: (state: migration_state, local: address?, remote: address?, now: Float) -> void
       def parameters_set: (owner: :local | :remote, parameters: TransportParameters, now: Float) -> void
+      def version_information: (now: Float, ?client_versions: Array[Integer]?, ?server_versions: Array[Integer]?, ?chosen_version: Integer?) -> void
       def key_updated: (level: PacketProtection::level, now: Float) -> void
       def tls_trace: (::Raiha::TLS::Trace::t value) -> void
 
       private def packet: (String name, Raiha::QUIC::Tracer::PacketHeader header, Array[Wire::Frame::t]? frames, Integer raw_length, Float now) -> void
       private def frame: (Wire::Frame::t frame) -> Hash[Symbol, json]
+      private def version: (Integer number) -> String
       private def values: (Hash[Symbol, untyped] fields) -> Hash[Symbol, json]
       private def event: (Float now, String name, Hash[Symbol, json] data) -> void
       private def write: (Hash[Symbol, json] record) -> void

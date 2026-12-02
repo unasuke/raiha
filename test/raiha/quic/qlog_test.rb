@@ -92,6 +92,34 @@ class RaihaQUICQlogTest < Minitest::Test
     assert_equal [1500.0, "quic:mtu_updated", { "old" => 1200, "new" => 1472, "done" => true }], records(io).last.values_at("time", "name", "data")
   end
 
+  # qlog `version_information`, versions in hex as in a packet header,
+  # what is not known left out.
+  def test_version_information
+    io = StringIO.new
+    tracer = QUIC::Qlog::Tracer.new(io, vantage_point: :client)
+    tracer.version_information(client_versions: [0x6b33_43cf, 1, 0x1a2a_3a4a], chosen_version: 0x6b33_43cf, now: 1.0)
+    tracer.version_information(client_versions: [1], server_versions: [1, 0x0a0a_0a0a], chosen_version: nil, now: 2.0)
+    assert_equal [
+      { "client_versions" => %w[6b3343cf 00000001 1a2a3a4a], "chosen_version" => "6b3343cf" },
+      { "client_versions" => %w[00000001], "server_versions" => %w[00000001 0a0a0a0a] }
+    ], records(io).drop(1).map { _1["data"] }
+  end
+
+  # The version information of the transport parameters, in hex too, and
+  # the events of a handshake that tell of it at each end.
+  def test_versions_of_a_handshake
+    client, server = qlog_of_a_handshake
+    sent = client.find { _1["name"] == "quic:parameters_set" && _1.dig("data", "owner") == "local" }
+    information = sent.dig("data", "version_information")
+    assert_equal "00000001", information["chosen_version"]
+    assert_equal "00000001", information["available_versions"].first
+    assert_match(/\A\h[a]\h[a]\h[a]\h[a]\z/, information["available_versions"].last)
+    assert_equal [%w[chosen_version client_versions]], client.select { _1["name"] == "quic:version_information" }.map { _1["data"].keys.sort }
+    told = server.select { _1["name"] == "quic:version_information" }.map { _1["data"] }
+    assert_equal [["00000001", ["00000001"]]], told.map { [_1["chosen_version"], _1["server_versions"]] }
+    assert_equal "00000001", told.first["client_versions"].first
+  end
+
   def test_connection_id_updated
     io = StringIO.new
     QUIC::Qlog::Tracer.new(io, vantage_point: :server).connection_id_updated(owner: :remote, old: "\x01".b * 8, new: "\x02".b * 8, now: 1.0)

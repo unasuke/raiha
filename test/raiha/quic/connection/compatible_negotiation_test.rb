@@ -1,5 +1,6 @@
 require "test_helper"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # RFC 9368 "Compatible Version Negotiation" at a server: an Endpoint
 # chooses the version by the client's version information, and the
@@ -136,9 +137,11 @@ class RaihaQUICConnectionCompatibleNegotiationTest < Minitest::Test
   # The client's Initials go in 2 once it learns it, and its 0-RTT would
   # stay in 1; the server's packets with CRYPTO frames are all in 2.
   def test_a_client_follows_the_server_to_version_2
-    client = client_connection(config: QUIC::Config.new(versions: [V1, V2]))
+    tracer = QUICRecovery::RecordingTracer.new
+    client = client_connection(config: QUIC::Config.new(versions: [V1, V2]), tracer:)
     server, sent, events = connect(client, config: QUIC::Config.new(versions: [V2, V1]))
     assert client.handshake_confirmed?
+    assert_equal [V1.number, V2.number], tracer.of(:version_information).map { _1[:chosen_version] }
     assert_nil client.close_reason
     assert_equal [V2, V2], [client.version, server.version]
     assert_equal V1, sent[:client].first.version
