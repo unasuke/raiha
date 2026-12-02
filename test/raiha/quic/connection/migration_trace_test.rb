@@ -22,20 +22,20 @@ class RaihaQUICConnectionMigrationTraceTest < Minitest::Test
       QUIC::Wire::Frame::NewConnectionID.new(sequence_number:, retire_prior_to: 0, connection_id: format("c%07d", sequence_number).b,
         stateless_reset_token: format("%016d", sequence_number).b)
     end
-    server.receive(packet(keylog, *issued, number: 900), from: CLIENT, now:)
+    server.receive(packet(keylog, *issued, version: server.version, number: 900), from: CLIENT, now:)
     server.transmits(now:)
     [server, tracer, keylog, now]
   end
 
-  def packet(keylog, *frames, number:)
-    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), packet_number: number)
+  def packet(keylog, *frames, version:, number:)
+    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), version:, packet_number: number)
   end
 
   # The data of the PATH_CHALLENGE the server sent to `to` at `now`.
   def challenge(server, keylog, now, to:)
     server.transmits(now:).filter_map do |transmit|
       next unless transmit.destination == to
-      server_one_rtt(keylog, transmit.payload, phase: 0)&.last&.grep(QUIC::Wire::Frame::PathChallenge)&.first&.data
+      server_one_rtt(keylog, transmit.payload, version: server.version, phase: 0)&.last&.grep(QUIC::Wire::Frame::PathChallenge)&.first&.data
     end.first
   end
 
@@ -46,9 +46,9 @@ class RaihaQUICConnectionMigrationTraceTest < Minitest::Test
   def test_a_path_probed
     server, tracer, keylog, now = connected
     probe = [QUIC::Wire::Frame::PathChallenge.new(data: "abcdefgh".b), QUIC::Wire::Frame::Padding.new(length: 1200)]
-    server.receive(packet(keylog, *probe, number: 1000), from: NEW, now:)
+    server.receive(packet(keylog, *probe, version: server.version, number: 1000), from: NEW, now:)
     data = challenge(server, keylog, now, to: NEW)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1001), from: NEW, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1001), from: NEW, now:)
     assert_equal [[:probing_started, NEW], [:probing_successful, NEW]], states(tracer)
   end
 
@@ -58,11 +58,11 @@ class RaihaQUICConnectionMigrationTraceTest < Minitest::Test
   # unanswered, is abandoned.
   def test_a_move
     server, tracer, keylog, now = connected
-    server.receive(packet(keylog, QUIC::Wire::Frame::Ping.new, number: 1000), from: NEW, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::Ping.new, version: server.version, number: 1000), from: NEW, now:)
     data = challenge(server, keylog, now, to: NEW)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1001), from: NEW, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1001), from: NEW, now:)
     data = challenge(server, keylog, now, to: NEW)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1002), from: NEW, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1002), from: NEW, now:)
     assert_equal [[:migration_started, NEW], [:probing_started, CLIENT], [:migration_complete, NEW]], states(tracer)
     server.handle_timeout(now: now += 10.0)
     assert_equal [:probing_abandoned, CLIENT], states(tracer).last

@@ -38,7 +38,7 @@ class RaihaQUICConnectionDatagramTest < Minitest::Test
   def send_raw(server, *frames, now:)
     @number = (@number || 1000) + 1
     payload = QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3)
-    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, packet_number: @number), from: CLIENT, now:)
+    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, version: server.version, packet_number: @number), from: CLIENT, now:)
   end
 
   # A 1200-byte path less the short header, the connection ID, the type

@@ -29,7 +29,7 @@ class RaihaQUICConnectionStreamReceiveTest < Minitest::Test
   # The client's 1-RTT packet of `frames`, given to `server`.
   def send_frames(server, *frames, now: 0.1)
     payload = QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3)
-    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, packet_number: @number += 1), from: CLIENT, now:)
+    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, version: server.version, packet_number: @number += 1), from: CLIENT, now:)
   end
 
   def stream(offset, data, stream_id: 0, fin: false) = QUIC::Wire::Frame::Stream.new(stream_id:, offset:, data: data.b, fin:)
@@ -38,7 +38,7 @@ class RaihaQUICConnectionStreamReceiveTest < Minitest::Test
 
   # The frames of the server's 1-RTT packets now.
   def server_frames(server, now: 0.2)
-    server.transmits(now:).flat_map { |transmit| server_one_rtt(@keylog, transmit.payload, phase: 0)&.last || [] }
+    server.transmits(now:).flat_map { |transmit| server_one_rtt(@keylog, transmit.payload, version: server.version, phase: 0)&.last || [] }
   end
 
   def test_reading_a_stream

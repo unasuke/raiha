@@ -7,9 +7,9 @@ require "support/quic_pair"
 class RaihaQUICConnectionPtoTest < Minitest::Test
   include QUICPair
 
-  def crypto_offsets(datagram, dcid)
+  def crypto_offsets(datagram, dcid, version:)
     packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
-    keys = QUIC::Crypto::Initial.derive(dcid:, version: QUIC::Version::V1).client
+    keys = QUIC::Crypto::Initial.derive(dcid:, version:).client
     payload = packet.unmask(keys.header_protection, largest: nil).open(keys.aead)
     QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto).map(&:offset)
   end
@@ -25,7 +25,7 @@ class RaihaQUICConnectionPtoTest < Minitest::Test
     client.handle_timeout(now:)
     probes = client.transmits(now:)
     assert_equal [1200, 1200], probes.map { _1.payload.bytesize }
-    assert_equal [[0], [0]], probes.map { crypto_offsets(_1.payload, dcid) }
+    assert_equal [[0], [0]], probes.map { crypto_offsets(_1.payload, dcid, version: client.version) }
     assert_empty client.transmits(now:)
     server = server_connection
     server.receive(probes.first.payload, from: CLIENT, now:)
@@ -148,10 +148,10 @@ class RaihaQUICConnectionPtoTest < Minitest::Test
     assert server.handshake_complete?
   end
 
-  # The frames of the server's 1-RTT packet in each datagram, PADDING left
-  # out.
-  def one_rtt_frames(keylog, datagrams)
-    datagrams.map { |transmit| (server_one_rtt(keylog, transmit.payload, phase: 0)&.last || []).grep_v(QUIC::Wire::Frame::Padding) }
+  # The frames of the server's 1-RTT packet of `version` in each datagram,
+  # PADDING left out.
+  def one_rtt_frames(keylog, datagrams, version:)
+    datagrams.map { |transmit| (server_one_rtt(keylog, transmit.payload, version:, phase: 0)&.last || []).grep_v(QUIC::Wire::Frame::Padding) }
   end
 
   # A server done with the handshake sends a PMTU probe of a PING, then
@@ -169,12 +169,12 @@ class RaihaQUICConnectionPtoTest < Minitest::Test
       server.transmits(now:).each { client.receive(_1.payload, from: SERVER, now:) }
       now += 0.001
     end
-    lost = one_rtt_frames(keylog, server.transmits(now:))
+    lost = one_rtt_frames(keylog, server.transmits(now:), version: server.version)
     assert_equal [QUIC::Wire::Frame::Ping], lost.first.map(&:class), "the first is a PMTU probe"
     assert(lost.flatten.any?(QUIC::Wire::Frame::HandshakeDone))
     now = server.next_timeout
     server.handle_timeout(now:)
-    probes = one_rtt_frames(keylog, server.transmits(now:))
+    probes = one_rtt_frames(keylog, server.transmits(now:), version: server.version)
     assert(probes.flatten.any?(QUIC::Wire::Frame::HandshakeDone), probes.inspect)
   end
 end

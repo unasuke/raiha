@@ -17,8 +17,8 @@ class RaihaQUICConnectionEarlyAckTest < Minitest::Test
   # The client's Initial packet `packet_number` to the server with `frames`,
   # padded to 1200 bytes.
   def client_initial(header, frames, packet_number:)
-    keys = QUIC::Crypto::Initial.derive(dcid: header.dcid, version: QUIC::Version::V1).client
-    long = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid: header.dcid, scid: header.scid)
+    keys = QUIC::Crypto::Initial.derive(dcid: header.dcid, version: header.version).client
+    long = QUIC::Wire::LongHeader.new(type: :initial, version: header.version, dcid: header.dcid, scid: header.scid)
     payload = QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3).ljust(1200, "\0".b)
     QUIC::Wire::Packet.seal(long, packet_number:, packet_number_length: 2, payload:, keys:)
   end
@@ -30,7 +30,7 @@ class RaihaQUICConnectionEarlyAckTest < Minitest::Test
     server = server_connection(early_acks: EARLY)
     server.receive(datagram, from: CLIENT, now: 0.0)
     assert_equal 3 * datagram.bytesize - 50, server.path.amplification_budget
-    keys = QUIC::Crypto::Initial.derive(dcid: header.dcid, version: QUIC::Version::V1).server
+    keys = QUIC::Crypto::Initial.derive(dcid: header.dcid, version: server.version).server
     sent = server.transmits(now: 0.0).first.payload
     assert_equal 1, QUIC::Wire::Packet.parse(sent, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil).packet_number
   end

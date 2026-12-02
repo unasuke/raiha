@@ -65,10 +65,11 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
     Thread.current[:raiha_next_initial_derives] = nil
   end
 
-  # A client's Initial packet to `dcid` with a PING, of `size` bytes.
-  def ping(dcid:, packet_number:, size:)
-    header = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid:, scid: "c".b * 8)
-    keys = QUIC::Crypto::Initial.derive(dcid:, version: QUIC::Version::V1).client
+  # A client's Initial packet of `version` to `dcid` with a PING, of `size`
+  # bytes.
+  def ping(dcid:, version:, packet_number:, size:)
+    header = QUIC::Wire::LongHeader.new(type: :initial, version:, dcid:, scid: "c".b * 8)
+    keys = QUIC::Crypto::Initial.derive(dcid:, version:).client
     seal = ->(length) { QUIC::Wire::Packet.seal(header, packet_number:, packet_number_length: 2, payload: "\x01".b.ljust(length, "\0".b), keys:) }
     seal.(size - (seal.(100).bytesize - 100))
   end
@@ -87,7 +88,7 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
     dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     server.receive(first, from: CLIENT, now: 0.0)
     sent = server.transmits(now: 0.0).sum { _1.payload.bytesize }
-    coalesced = (2..5).map { ping(dcid:, packet_number: _1, size: 300) }.join
+    coalesced = (2..5).map { ping(dcid:, version: server.version, packet_number: _1, size: 300) }.join
     assert_equal 1200, coalesced.bytesize
     server.receive(coalesced, from: CLIENT, now: 0.01)
     sent += server.transmits(now: 0.01).sum { _1.payload.bytesize }
@@ -104,7 +105,7 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
     header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     server.receive(first, from: CLIENT, now: 0.0)
     server_id = QUIC::Wire::Packet.parse(server.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
-    retry_packet = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: server_id, scid: "r".b * 8, token: "t".b).seal(header.scid)
+    retry_packet = QUIC::Wire::Retry.new(version: header.version, dcid: server_id, scid: "r".b * 8, token: "t".b).seal(header.scid)
     negotiation = QUIC::Wire::VersionNegotiation.new(dcid: server_id, scid: header.scid, versions: [0x0a0a0a0a]).encode
     server.receive(retry_packet, from: CLIENT, now: 0.01)
     server.receive(negotiation, from: CLIENT, now: 0.01)
@@ -159,10 +160,11 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
     [server, keylog, now]
   end
 
-  # A client's 1-RTT packet to "s" * 8 that retires `sequence_number`.
-  def retire(keylog, sequence_number, packet_number:)
+  # A client's 1-RTT packet of `version` to "s" * 8 that retires
+  # `sequence_number`.
+  def retire(keylog, sequence_number, version:, packet_number:)
     payload = QUIC::Wire::Frame.encode([QUIC::Wire::Frame::RetireConnectionID.new(sequence_number:)], ack_delay_exponent: 3)
-    client_one_rtt(keylog, dcid: "s".b * 8, payload:, packet_number:)
+    client_one_rtt(keylog, dcid: "s".b * 8, payload:, version:, packet_number:)
   end
 
   # RETIRE_CONNECTION_ID of the ID of its own packet is PROTOCOL_VIOLATION,
@@ -170,14 +172,14 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
   # so is a sequence number never issued, and one retired again is nothing.
   def test_retire_connection_id_of_its_own_packet
     server, keylog, now = issuing_server(Issuer.new)
-    server.receive(retire(keylog, 1, packet_number: 1000), from: CLIENT, now:)
-    server.receive(retire(keylog, 1, packet_number: 1001), from: CLIENT, now:)
+    server.receive(retire(keylog, 1, version: server.version, packet_number: 1000), from: CLIENT, now:)
+    server.receive(retire(keylog, 1, version: server.version, packet_number: 1001), from: CLIENT, now:)
     assert_nil server.close_reason
-    server.receive(retire(keylog, 0, packet_number: 1002), from: CLIENT, now:)
+    server.receive(retire(keylog, 0, version: server.version, packet_number: 1002), from: CLIENT, now:)
     assert_equal QUIC::ErrorCode::PROTOCOL_VIOLATION, server.close_reason&.code
 
     server, keylog, now = issuing_server(Issuer.new)
-    server.receive(retire(keylog, 9, packet_number: 1000), from: CLIENT, now:)
+    server.receive(retire(keylog, 9, version: server.version, packet_number: 1000), from: CLIENT, now:)
     assert_equal QUIC::ErrorCode::PROTOCOL_VIOLATION, server.close_reason&.code
   end
 
@@ -188,7 +190,7 @@ class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
     issuer = Issuer.new
     server, keylog, now = issuing_server(issuer)
     [1, *(4..1002)].each_with_index do |sequence_number, index|
-      server.receive(retire(keylog, sequence_number, packet_number: 1000 + index), from: CLIENT, now:)
+      server.receive(retire(keylog, sequence_number, version: server.version, packet_number: 1000 + index), from: CLIENT, now:)
     end
     assert_nil server.close_reason
     assert_equal 1000 - QUIC::IssuedConnectionIDs::MAX_RETIRED, issuer.forgotten.size

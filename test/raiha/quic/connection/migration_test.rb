@@ -36,16 +36,16 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
       QUIC::Wire::Frame::NewConnectionID.new(sequence_number:, retire_prior_to: 0, connection_id: format("c%07d", sequence_number).b,
         stateless_reset_token: format("%016d", sequence_number).b)
     end
-    server.receive(packet(keylog, QUIC::Wire::Frame::Ping.new, *issued, number: 900), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::Ping.new, *issued, version: server.version, number: 900), from: CLIENT, to: SERVER, now:)
     now += 0.03
     server.handle_timeout(now:)
     first = server.transmits(now:).first.payload
     [server, keylog, QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid, now]
   end
 
-  # A client's 1-RTT packet to `dcid` with `frames`.
-  def packet(keylog, *frames, number:, dcid: "s".b * 8)
-    client_one_rtt(keylog, dcid:, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), packet_number: number)
+  # A client's 1-RTT packet of `version` to `dcid` with `frames`.
+  def packet(keylog, *frames, version:, number:, dcid: "s".b * 8)
+    client_one_rtt(keylog, dcid:, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), version:, packet_number: number)
   end
 
   # Each of the server's datagrams at `now` as its destination, size,
@@ -53,7 +53,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   def sent(server, keylog, now)
     server.transmits(now:).map do |transmit|
       dcid = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
-      frames = server_one_rtt(keylog, transmit.payload, phase: 0)&.last || []
+      frames = server_one_rtt(keylog, transmit.payload, version: server.version, phase: 0)&.last || []
       [transmit.destination, transmit.payload.bytesize, dcid, frames.reject { _1.is_a?(QUIC::Wire::Frame::Padding) }]
     end
   end
@@ -84,7 +84,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # "Off-Path Packet Forwarding").
   def test_a_rebinding_moves_the_server
     server, keylog, id, now = connected
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     datagrams = sent(server, keylog, now)
     assert_equal ELSEWHERE, datagrams.first.first
     assert_equal({ ELSEWHERE => id, CLIENT => "c0000001" }, challenges(datagrams).transform_values(&:first))
@@ -99,7 +99,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
       server, keylog, _, now = connected
       smoothed = server.path.rtt.smoothed_rtt
       congestion = server.path.congestion
-      server.receive(packet(keylog, ping, number: 1000), from: address, to: SERVER, now:)
+      server.receive(packet(keylog, ping, version: server.version, number: 1000), from: address, to: SERVER, now:)
       assert_equal address, server.path.remote
       assert_equal kept, server.path.rtt.smoothed_rtt == smoothed && server.path.congestion.equal?(congestion), address.inspect
       assert_equal 0, server.path.bytes_in_flight
@@ -120,11 +120,12 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
       client = client_connection(keylog:)
       server = server_connection(source_connection_id: "s".b * 8, tokens: Tokens.new)
       now = handshake(client, server)
-      server.receive(packet(keylog, ping, *new_ids(2), number: 999), from: CLIENT, to: SERVER, now:)
-      server.receive(packet(keylog, ping, number: 1000), from: address, to: SERVER, now:)
+      server.receive(packet(keylog, ping, *new_ids(2), version: server.version, number: 999), from: CLIENT, to: SERVER, now:)
+      server.receive(packet(keylog, ping, version: server.version, number: 1000), from: address, to: SERVER, now:)
       2.times do |i|
         _, data = challenges(sent(server, keylog, now)).fetch(address)
-        server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1001 + i), from: address, to: SERVER, now:)
+        server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1001 + i),
+          from: address, to: SERVER, now:)
       end
       tokens = sent(server, keylog, now).flat_map(&:last).grep(QUIC::Wire::Frame::NewToken).map(&:token)
       assert_equal expected, tokens, address.inspect
@@ -138,7 +139,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # Migration").
   def test_a_rebinding_with_no_id_for_the_path_left
     server, keylog, _, now = connected(ids: 0)
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     assert_equal CLIENT, server.path.remote
     assert_equal [CLIENT], sent(server, keylog, now).map(&:first).uniq
   end
@@ -154,9 +155,9 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
     now = handshake(client, server)
     server.each_event { nil }
     id = server.instance_variable_get(:@destination_connection_id)
-    server.receive(packet(keylog, ping, *new_ids(2), number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, *new_ids(2), version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     assert_equal CLIENT, server.path.remote
-    server.receive(packet(keylog, ping, number: 1001), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1001), from: ELSEWHERE, to: SERVER, now:)
     assert_equal ELSEWHERE, server.path.remote
     assert_equal({ ELSEWHERE => id, CLIENT => "c0000001" }, challenges(sent(server, keylog, now)).transform_values(&:first))
   end
@@ -166,7 +167,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # with the ID it had.
   def test_a_migration_with_a_new_id
     server, keylog, id, now = connected
-    server.receive(packet(keylog, ping, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
     assert_equal({ ELSEWHERE => "c0000001", CLIENT => id }, challenges(sent(server, keylog, now)).transform_values(&:first))
   end
 
@@ -174,9 +175,10 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # which answered, and retires the ID the failed path sent with.
   def test_back_to_the_path_last_validated
     server, keylog, _, now = connected
-    server.receive(packet(keylog, ping, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
     _, data = challenges(sent(server, keylog, now)).fetch(CLIENT)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1001), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1001),
+      from: CLIENT, to: SERVER, now:)
     retired = []
     until now > 10.0 || !retired.empty?
       now = server.next_timeout
@@ -208,10 +210,10 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # the key log, the time, and the datagrams it sent then.
   def gone_back_after_probes
     server, keylog, _, now = connected(ids: 5, config: QUIC::Config.new(active_connection_id_limit: 8))
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     sent(server, keylog, now)
     (1..3).each do |i|
-      probe = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: [i].pack("Q>")), number: 1000 + i)
+      probe = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: [i].pack("Q>")), version: server.version, number: 1000 + i)
       server.receive(probe, from: ["203.0.113.1", 20_000 + i], to: SERVER, now:)
     end
     sent(server, keylog, now)
@@ -226,7 +228,8 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
     server, keylog, now, datagrams = gone_back_after_probes
     refute server.closed?
     _, data = challenges(datagrams).fetch(CLIENT)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1100), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1100),
+      from: CLIENT, to: SERVER, now:)
     run_timers(server, keylog, now) { false }
     refute server.closed?, server.close_reason&.reason
   end
@@ -236,14 +239,14 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # Validation").
   def test_the_path_to_go_back_to_answers_a_challenge
     server, keylog, _, now = connected(ids: 5, config: QUIC::Config.new(active_connection_id_limit: 8))
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     sent(server, keylog, now)
     (1..3).each do |i|
-      probe = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: [i].pack("Q>")), number: 1000 + i)
+      probe = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: [i].pack("Q>")), version: server.version, number: 1000 + i)
       server.receive(probe, from: ["203.0.113.1", 20_000 + i], to: SERVER, now:)
     end
     sent(server, keylog, now)
-    challenge = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: "abcdefgh".b), number: 1010)
+    challenge = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: "abcdefgh".b), version: server.version, number: 1010)
     server.receive(challenge, from: CLIENT, to: SERVER, now:)
     responses = sent(server, keylog, now).select { _1.first == CLIENT }.flat_map(&:last).grep(QUIC::Wire::Frame::PathResponse)
     assert_equal [QUIC::Wire::Frame::PathResponse.new(data: "abcdefgh".b)], responses
@@ -261,12 +264,12 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # answered: that unanswered, the server goes back to the path it left.
   def test_a_short_answer_does_not_make_the_path_to_go_back_to
     server, keylog, _, now = connected
-    server.receive(packet(keylog, ping, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
     first = challenges(sent(server, keylog, now))
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(CLIENT).last), number: 1001), from: CLIENT, to: SERVER,
-      now:)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(ELSEWHERE).last), number: 1002), from: ELSEWHERE,
-      to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(CLIENT).last), version: server.version,
+      number: 1001), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(ELSEWHERE).last), version: server.version,
+      number: 1002), from: ELSEWHERE, to: SERVER, now:)
     full = sent(server, keylog, now).select { _1.first == ELSEWHERE }
     assert(full.any? { |_, size, _, frames| size == 1200 && frames.any?(QUIC::Wire::Frame::PathChallenge) })
     datagrams = run_timers(server, keylog, now) { |sent| sent.any? { _1.first == CLIENT } }
@@ -297,8 +300,8 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
     now = handshake(client, server)
     issued = QUIC::Wire::Frame::NewConnectionID.new(sequence_number: 1, retire_prior_to: 0, connection_id: "c0000001".b,
       stateless_reset_token: "r".b * 16)
-    server.receive(packet(keylog, issued, number: 900), from: CLIENT, to: SERVER, now:)
-    server.receive(packet(keylog, ping, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, issued, version: server.version, number: 900), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
     assert_equal [ELSEWHERE], peers.addresses
     reset = QUIC::StatelessReset.packet(token: "r".b * 16, length: 42, random: Random.new(5))
     refute server.take_stateless_reset(reset, from: CLIENT, now:)
@@ -311,17 +314,17 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # and the path it leaves now is validated again.
   def test_back_to_the_path_left
     server, keylog, id, now = connected
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     first = challenges(sent(server, keylog, now))
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(ELSEWHERE).last), number: 1001), from: ELSEWHERE,
-      to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(ELSEWHERE).last), version: server.version,
+      number: 1001), from: ELSEWHERE, to: SERVER, now:)
     sent(server, keylog, now)
-    server.receive(packet(keylog, ping, number: 1003), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1003), from: CLIENT, to: SERVER, now:)
     refute server.path.abandoned?
     assert_equal CLIENT, server.path.remote
     assert_equal({ ELSEWHERE => id }, challenges(sent(server, keylog, now)).transform_values(&:first))
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(CLIENT).last), number: 1004), from: CLIENT,
-      to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.fetch(CLIENT).last), version: server.version,
+      number: 1004), from: CLIENT, to: SERVER, now:)
     run_timers(server, keylog, now) { false }
     refute server.closed?, server.close_reason&.reason
     assert_equal CLIENT, server.path.remote
@@ -341,20 +344,23 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
       QUIC::Wire::Frame::NewConnectionID.new(sequence_number:, retire_prior_to: 0, connection_id: format("c%07d", sequence_number).b,
         stateless_reset_token: format("%016d", sequence_number).b)
     end
-    server.receive(packet(keylog, ping, *issued, number: 999), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, *issued, version: server.version, number: 999), from: CLIENT, to: SERVER, now:)
     addresses = (1..3).map { ["198.51.100.#{_1}", 61_000] }
-    addresses.each_with_index { |address, index| server.receive(packet(keylog, ping, number: 1000 + index), from: address, to: SERVER, now:) }
+    addresses.each_with_index do |address, index|
+      server.receive(packet(keylog, ping, version: server.version, number: 1000 + index), from: address, to: SERVER, now:)
+    end
     assert_equal addresses[1], server.path.remote
     assert_equal [addresses[1]], peers.addresses
     # The new path is validated by the client, and what waited goes there.
     _, data = challenges(sent(server, keylog, now)).fetch(addresses[1])
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1003), from: addresses[1], to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1003),
+      from: addresses[1], to: SERVER, now:)
     retired = sent(server, keylog, now).flat_map(&:last).grep(QUIC::Wire::Frame::RetireConnectionID).map(&:sequence_number)
     assert_equal [2], retired
     another = QUIC::Wire::Frame::NewConnectionID.new(sequence_number: 3, retire_prior_to: 0, connection_id: "c0000003".b,
       stateless_reset_token: format("%016d", 3).b)
-    server.receive(packet(keylog, ping, another, number: 1004), from: addresses[2], to: SERVER, now:)
-    server.receive(packet(keylog, ping, number: 1005), from: addresses[2], to: SERVER, now:)
+    server.receive(packet(keylog, ping, another, version: server.version, number: 1004), from: addresses[2], to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1005), from: addresses[2], to: SERVER, now:)
     assert_equal addresses[2], server.path.remote
   end
 
@@ -366,11 +372,12 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
     client = client_connection(keylog:)
     server = server_connection(source_connection_id: "s".b * 8, peers:)
     now = handshake(client, server)
-    server.receive(packet(keylog, ping, *new_ids(2), number: 999), from: CLIENT, to: SERVER, now:)
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, *new_ids(2), version: server.version, number: 999), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     assert_equal [ELSEWHERE], peers.addresses
     _, data = challenges(sent(server, keylog, now)).fetch(CLIENT)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1001), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1001),
+      from: CLIENT, to: SERVER, now:)
     run_timers(server, keylog, now) { server.path.remote == CLIENT }
     refute server.closed?
     assert_empty peers.addresses
@@ -380,7 +387,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # connection closes at once with nothing sent.
   def test_no_validated_path_left
     server, keylog, _, now = connected
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     sent(server, keylog, now)
     until server.closed? || now > 10.0
       now = server.next_timeout
@@ -395,8 +402,8 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # sent before a later one came, moves nothing.
   def test_an_older_packet_moves_nothing
     server, keylog, _, now = connected
-    server.receive(packet(keylog, ping, number: 1001), from: CLIENT, to: SERVER, now:)
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1001), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     assert_equal [CLIENT], sent(server, keylog, now).map(&:first).uniq
   end
 
@@ -405,9 +412,9 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # path to answer on either.
   def test_a_challenge_in_an_older_packet
     server, keylog, _, now = connected
-    server.receive(packet(keylog, ping, number: 1001), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1001), from: CLIENT, to: SERVER, now:)
     challenge = QUIC::Wire::Frame::PathChallenge.new(data: "abcdefgh".b)
-    server.receive(packet(keylog, ping, challenge, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, challenge, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     assert_empty sent(server, keylog, now).flat_map(&:last).grep(QUIC::Wire::Frame::PathResponse)
   end
 
@@ -418,13 +425,13 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # validation, and the client comes back to it.
   def test_the_deadline_of_a_validation
     server, keylog, _, now = connected(ids: 5, config: QUIC::Config.new(active_connection_id_limit: 8))
-    server.receive(packet(keylog, ping, number: 1000), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000), from: ELSEWHERE, to: SERVER, now:)
     server.path.rtt.update(latest_rtt: 0.001, ack_delay: 0.0, max_ack_delay: 0.025, handshake_confirmed: true, now:)
     (1..3).each do |i|
-      probe = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: [i].pack("Q>")), number: 1000 + i)
+      probe = packet(keylog, QUIC::Wire::Frame::PathChallenge.new(data: [i].pack("Q>")), version: server.version, number: 1000 + i)
       server.receive(probe, from: ["203.0.113.1", 20_000 + i], to: SERVER, now:)
     end
-    server.receive(packet(keylog, ping, number: 1010), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1010), from: CLIENT, to: SERVER, now:)
     assert_equal CLIENT, server.path.remote
     assert_in_delta 3 * (0.333 + 4 * 0.1665 + 0.025), server.path.validation_deadline - now, 0.001
   end
@@ -433,7 +440,7 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
   # to send with, there is no move.
   def test_no_move_with_no_id
     server, keylog, _, now = connected(ids: 0)
-    server.receive(packet(keylog, ping, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1000, dcid: "x".b * 8), from: ELSEWHERE, to: SERVER, now:)
     assert_equal [CLIENT], sent(server, keylog, now).map(&:first).uniq
   end
 
@@ -443,12 +450,13 @@ class RaihaQUICConnectionMigrationTest < Minitest::Test
     server, keylog, _, now = connected
     stream_id = server.open_stream(direction: :uni)
     server.stream_write(stream_id, "x".b * 100_000)
-    moving = packet(keylog, ping, number: 1000)
+    moving = packet(keylog, ping, version: server.version, number: 1000)
     server.receive(moving, from: ELSEWHERE, to: SERVER, now:)
     before = sent(server, keylog, now).select { _1.first == ELSEWHERE }
     assert_operator before.sum { _2 }, :<=, 3 * moving.bytesize
     _, data = challenges(before).fetch(ELSEWHERE)
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), number: 1001), from: ELSEWHERE, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data:), version: server.version, number: 1001),
+      from: ELSEWHERE, to: SERVER, now:)
     assert_operator sent(server, keylog, now).select { _1.first == ELSEWHERE }.sum { _2 }, :>, 3 * moving.bytesize
   end
 

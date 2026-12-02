@@ -115,11 +115,14 @@ class RaihaQUICZeroRTTTest < Minitest::Test
     end
   end
 
-  # Without early_data: true, or with a session of another version, the
-  # data waits for 1-RTT.
+  # A client of version 1 alone, for a session of version 2.
+  V1_ONLY = QUIC::Config.new(versions: [QUIC::Version::V1])
+
+  # Without early_data: true, or with a session of a version the client is
+  # not configured with, the data waits for 1-RTT.
   def test_no_0rtt_unless_asked
     assert_equal :disabled, client(session:).zero_rtt_state
-    assert_equal :disabled, client(session: session.with(version: QUIC::Version::V2.number), early_data: true).zero_rtt_state
+    assert_equal :disabled, client(config: V1_ONLY, session: session.with(version: QUIC::Version::V2.number), early_data: true).zero_rtt_state
     assert_equal :disabled, client(early_data: true).zero_rtt_state
     client = client(session:)
     server = server()
@@ -133,11 +136,11 @@ class RaihaQUICZeroRTTTest < Minitest::Test
   # with a full handshake.
   def test_a_session_of_another_version_goes_unused
     tracer = QUICRecovery::RecordingTracer.new
-    client = client(session: session.with(version: QUIC::Version::V2.number), early_data: true, tracer:)
+    client = client(config: V1_ONLY, session: session.with(version: QUIC::Version::V2.number), early_data: true, tracer:)
     assert_equal [{ reason: :version_mismatch, now: LATER }], tracer.of(:session_ignored)
     first = QUIC::Wire::Packet.parse(client.transmits(now: LATER).first.payload, dcid_length: 8, versions: QUIC::Version::SUPPORTED)
     assert_equal QUIC::Version::V1, first.header.version
-    client = client(session: session.with(version: QUIC::Version::V2.number))
+    client = client(config: V1_ONLY, session: session.with(version: QUIC::Version::V2.number))
     server = server()
     exchange(client, server, now: LATER)
     refute events(client).grep(QUIC::Event::Connected).first.handshake.resumed

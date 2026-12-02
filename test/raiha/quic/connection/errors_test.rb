@@ -13,7 +13,7 @@ class RaihaQUICConnectionErrorsTest < Minitest::Test
   # `payload` for frames.
   def initial(client_datagram, payload, packet_number: 1)
     first = QUIC::Wire::Packet.parse(client_datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
-    keys = QUIC::Crypto::Initial.derive(dcid: first.header.dcid, version: QUIC::Version::V1).client
+    keys = QUIC::Crypto::Initial.derive(dcid: first.header.dcid, version: first.header.version).client
     packet = QUIC::Wire::Packet.seal(first.header, packet_number:, packet_number_length: 1, payload: payload.ljust(1200, "\0".b), keys:)
     packet
   end

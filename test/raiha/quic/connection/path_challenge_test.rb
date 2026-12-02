@@ -18,18 +18,21 @@ class RaihaQUICConnectionPathChallengeTest < Minitest::Test
     [server, keylog, now]
   end
 
-  # A client's 1-RTT packet with a PATH_CHALLENGE of each of `data`.
-  def challenges(keylog, *data, packet_number:)
+  # A client's 1-RTT packet of `version` with a PATH_CHALLENGE of each of
+  # `data`.
+  def challenges(keylog, *data, version:, packet_number:)
     frames = data.map { QUIC::Wire::Frame::PathChallenge.new(data: _1) }
-    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), packet_number:)
+    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), version:, packet_number:)
   end
 
   # The frames of each of the server's datagrams at `now`.
-  def sent(server, keylog, now) = server.transmits(now:).map { [_1.payload.bytesize, server_one_rtt(keylog, _1.payload, phase: 0)&.last] }
+  def sent(server, keylog, now)
+    server.transmits(now:).map { [_1.payload.bytesize, server_one_rtt(keylog, _1.payload, version: server.version, phase: 0)&.last] }
+  end
 
   def test_a_challenge_is_answered_in_a_datagram_of_its_own
     server, keylog, now = connected
-    server.receive(challenges(keylog, "abcdefgh".b, packet_number: 1000), from: CLIENT, now:)
+    server.receive(challenges(keylog, "abcdefgh".b, version: server.version, packet_number: 1000), from: CLIENT, now:)
     (size, frames), *rest = sent(server, keylog, now)
     assert_equal 1200, size
     assert_equal [QUIC::Wire::Frame::PathResponse.new(data: "abcdefgh".b)], frames.reject { _1.is_a?(QUIC::Wire::Frame::Padding) }
@@ -45,7 +48,7 @@ class RaihaQUICConnectionPathChallengeTest < Minitest::Test
   def test_a_flood_of_challenges
     server, keylog, now = connected
     data = (0...1000).map { [_1].pack("Q>") }
-    server.receive(challenges(keylog, *data, packet_number: 1000), from: CLIENT, now:)
+    server.receive(challenges(keylog, *data, version: server.version, packet_number: 1000), from: CLIENT, now:)
     responses = sent(server, keylog, now).flat_map { _2 || [] }.grep(QUIC::Wire::Frame::PathResponse)
     assert_equal [data.last], responses.map(&:data)
 
@@ -53,7 +56,7 @@ class RaihaQUICConnectionPathChallengeTest < Minitest::Test
     server.stream_write(stream_id, "x".b * 1_000_000)
     sent(server, keylog, now)
     assert server.path.bytes_in_flight + 1200 > server.path.window, "the window is full"
-    (1..50).each { server.receive(challenges(keylog, [_1].pack("Q>"), packet_number: 2000 + _1), from: CLIENT, now:) }
+    (1..50).each { server.receive(challenges(keylog, [_1].pack("Q>"), version: server.version, packet_number: 2000 + _1), from: CLIENT, now:) }
     (size, frames), *rest = sent(server, keylog, now)
     assert_equal [1200, [QUIC::Wire::Frame::PathResponse.new(data: [50].pack("Q>"))]],
       [size, frames.reject { _1.is_a?(QUIC::Wire::Frame::Padding) }]

@@ -90,8 +90,8 @@ class RaihaQUICReceiveFuzzTest < Minitest::Test
         first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
         number = 0
       end
-      header = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid: first.scid, scid: "s".b * 8)
-      keys = QUIC::Crypto::Initial.derive(dcid: first.dcid, version: QUIC::Version::V1).server
+      header = QUIC::Wire::LongHeader.new(type: :initial, version: first.version, dcid: first.scid, scid: "s".b * 8)
+      keys = QUIC::Crypto::Initial.derive(dcid: first.dcid, version: first.version).server
       take.(datagram = packet(header, random_frames(rng), keys, packet_number: number += 1))
       client.receive(datagram, from: SERVER, now: 0.0)
       client.transmits(now: 0.0)
@@ -118,7 +118,8 @@ class RaihaQUICReceiveFuzzTest < Minitest::Test
         handshake(client, server)
         number = 1000
       end
-      take.(datagram = client_one_rtt(keylog, dcid: server_id, payload: random_frames(rng), packet_number: number += 1))
+      take.(datagram = client_one_rtt(keylog, dcid: server_id, payload: random_frames(rng), version: server.version,
+        packet_number: number += 1))
       server.receive(datagram, from: CLIENT, now: 1.0)
       server.transmits(now: 1.0)
     end

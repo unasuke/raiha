@@ -19,6 +19,8 @@ class RaihaQUICQlogTest < Minitest::Test
     end
   end
 
+  # The qlog records of a client and a server through a handshake, and the
+  # two connections.
   def qlog_of_a_handshake
     client_io = StringIO.new
     server_io = StringIO.new
@@ -26,7 +28,7 @@ class RaihaQUICQlogTest < Minitest::Test
     server = server_connection(tracer: QUIC::Qlog::Tracer.new(server_io, vantage_point: :server, title: "server"))
     handshake(client, server)
     assert client.handshake_complete?
-    [records(client_io), records(server_io)]
+    [records(client_io), records(server_io), client, server]
   end
 
   # The header has what the qlog draft asks, and the qlog_version and
@@ -108,16 +110,18 @@ class RaihaQUICQlogTest < Minitest::Test
   # The version information of the transport parameters, in hex too, and
   # the events of a handshake that tell of it at each end.
   def test_versions_of_a_handshake
-    client, server = qlog_of_a_handshake
-    sent = client.find { _1["name"] == "quic:parameters_set" && _1.dig("data", "owner") == "local" }
+    client_records, server_records, client, server = qlog_of_a_handshake
+    hex = ->(version) { format("%08x", version.number) }
+    sent = client_records.find { _1["name"] == "quic:parameters_set" && _1.dig("data", "owner") == "local" }
     information = sent.dig("data", "version_information")
-    assert_equal "00000001", information["chosen_version"]
-    assert_equal "00000001", information["available_versions"].first
+    assert_equal hex.(client.version), information["chosen_version"]
+    assert_equal hex.(client.version), information["available_versions"].first
     assert_match(/\A\h[a]\h[a]\h[a]\h[a]\z/, information["available_versions"].last)
-    assert_equal [%w[chosen_version client_versions]], client.select { _1["name"] == "quic:version_information" }.map { _1["data"].keys.sort }
-    told = server.select { _1["name"] == "quic:version_information" }.map { _1["data"] }
-    assert_equal [["00000001", ["00000001"]]], told.map { [_1["chosen_version"], _1["server_versions"]] }
-    assert_equal "00000001", told.first["client_versions"].first
+    assert_equal [%w[chosen_version client_versions]],
+      client_records.select { _1["name"] == "quic:version_information" }.map { _1["data"].keys.sort }
+    told = server_records.select { _1["name"] == "quic:version_information" }.map { _1["data"] }
+    assert_equal [[hex.(server.version), QUIC::Config.new.versions.map(&hex)]], told.map { [_1["chosen_version"], _1["server_versions"]] }
+    assert_equal hex.(client.version), told.first["client_versions"].first
   end
 
   def test_connection_id_updated

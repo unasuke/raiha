@@ -13,12 +13,13 @@ class RaihaQUICConnectionCompatibleNegotiationTest < Minitest::Test
   V2 = QUIC::Version::V2
   VI = QUIC::TransportParameters::VersionInformation
 
-  # A client Config whose transport parameters offer `available` with the
-  # Chosen Version 1, otherwise than the connection would.
+  # A client Config of version 1 whose transport parameters offer
+  # `available` with the Chosen Version 1, otherwise than the connection
+  # would.
   def offering(*available)
     Class.new(QUIC::Config) do
       define_method(:transport_parameters) { |**options| super(**options).with(version_information: VI.new(chosen: 1, available:)) }
-    end.new
+    end.new(versions: [V1])
   end
 
   # The version a server Endpoint with `settings` chooses for `client`'s
@@ -40,15 +41,16 @@ class RaihaQUICConnectionCompatibleNegotiationTest < Minitest::Test
     assert_equal V1, negotiated(client_connection(config: offering(1, V2.number)), versions: [V2, V1], deployed_versions: [])
   end
 
-  # A client that says its Chosen Version is another than its Initial's,
-  # or sends none, keeps the version it came in.
+  # A client of version 1 that says its Chosen Version is another than its
+  # Initial's, or sends none, keeps the version it came in.
   def test_no_change_without_version_information_that_holds
     lying = Class.new(QUIC::Config) do
       define_method(:transport_parameters) do |**options|
         super(**options).with(version_information: VI.new(chosen: V2.number, available: [V2.number, 1]))
       end
-    end.new
-    silent = Class.new(QUIC::Config) { define_method(:transport_parameters) { |**options| super(**options).with(version_information: nil) } }.new
+    end.new(versions: [V1])
+    silent = Class.new(QUIC::Config) { define_method(:transport_parameters) { |**options| super(**options).with(version_information: nil) } }
+      .new(versions: [V1])
     assert_equal V1, negotiated(client_connection(config: lying), versions: [V2, V1])
     assert_equal V1, negotiated(client_connection(config: silent), versions: [V2, V1])
   end
@@ -77,7 +79,7 @@ class RaihaQUICConnectionCompatibleNegotiationTest < Minitest::Test
   # A server made without the versions takes the version of the client's
   # first Initial, though not the first it is configured with.
   def test_a_server_made_without_the_versions
-    client = client_connection
+    client = client_connection(config: QUIC::Config.new(versions: [V1]))
     server = server_connection(config: QUIC::Config.new(versions: [V2, V1]))
     handshake(client, server)
     assert client.handshake_complete?
@@ -152,7 +154,7 @@ class RaihaQUICConnectionCompatibleNegotiationTest < Minitest::Test
 
   # A client of version 1 alone stays in it, though the server prefers 2.
   def test_a_client_of_version_1_alone
-    client = client_connection
+    client = client_connection(config: QUIC::Config.new(versions: [V1]))
     server, sent, = connect(client, config: QUIC::Config.new(versions: [V2, V1]))
     assert client.handshake_confirmed?
     assert_equal [V1, V1], [client.version, server.version]

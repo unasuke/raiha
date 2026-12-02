@@ -11,36 +11,37 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
 
   def endpoint = QUIC::Endpoint.server(config: QUIC::Config.new(stateless_reset_key: "k".b * 32), random: Random.new(3), time: NOW, now: 0.0)
 
-  # A client's Initial of `size` bytes, or as few as it can be, to `dcid`
-  # with `frames`, sealed with the Initial keys of `first`, the client's
-  # first connection ID.
-  def initial(first:, dcid:, packet_number:, frames:, size: 1200)
-    header = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid:, scid: SCID)
-    keys = QUIC::Crypto::Initial.derive(dcid: first, version: QUIC::Version::V1).client
+  # A client's Initial of `version` and of `size` bytes, or as few as it
+  # can be, to `dcid` with `frames`, sealed with the Initial keys of
+  # `first`, the client's first connection ID.
+  def initial(first:, version:, dcid:, packet_number:, frames:, size: 1200)
+    header = QUIC::Wire::LongHeader.new(type: :initial, version:, dcid:, scid: SCID)
+    keys = QUIC::Crypto::Initial.derive(dcid: first, version:).client
     payload = QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3)
     seal = ->(length) { QUIC::Wire::Packet.seal(header, packet_number:, packet_number_length: 2, payload: payload.ljust(length, "\0".b), keys:) }
     least = [payload.bytesize, 4].max
     seal.(least + [size - seal.(least).bytesize, 0].max)
   end
 
-  # A client's ClientHello in two halves, and its first connection ID.
+  # A client's ClientHello in two halves, its first connection ID, and the
+  # version of its first Initial.
   def halves
     datagram = client_connection.transmits(now: 0.0).first.payload
     packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
-    keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: QUIC::Version::V1).client
+    keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: packet.header.version).client
     payload = packet.unmask(keys.header_protection, largest: nil).open(keys.aead)
     hello = QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto).sum("".b, &:data)
     half = hello.bytesize / 2
-    [[hello.byteslice(0, half), hello.byteslice(half..)], packet.header.dcid]
+    [[hello.byteslice(0, half), hello.byteslice(half..)], packet.header.dcid, packet.header.version]
   end
 
   def crypto(offset, data) = QUIC::Wire::Frame::Crypto.new(offset:, data:)
 
   # Each datagram the Endpoint sent itself, as the header, packet number
-  # and frames of the server's Initial packet to the client whose first
-  # connection ID was `first`.
-  def sent(endpoint, first)
-    keys = QUIC::Crypto::Initial.derive(dcid: first, version: QUIC::Version::V1).server
+  # and frames of the server's Initial packet of `version` to the client
+  # whose first connection ID was `first`.
+  def sent(endpoint, first, version:)
+    keys = QUIC::Crypto::Initial.derive(dcid: first, version:).server
     [].tap { |all| endpoint.each_transmit(now: 0.0) { all << _1 } }.map do |transmit|
       assert_equal CLIENT, transmit.destination
       unmasked = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
@@ -53,21 +54,22 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   # padding; the second half comes to the server's connection ID, which
   # the connection takes, and its Initial packets follow the ACK's.
   def test_an_ack_while_the_client_hello_is_not_whole
-    (one, two), first = halves
+    (one, two), first, version = halves
     endpoint = endpoint()
-    handle = endpoint.receive(initial(first:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
+    handle = endpoint.receive(initial(first:, version:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
     assert_nil endpoint.admit(handle, now: 0.0)
-    (header, number, frames, size), = sent(endpoint, first)
+    (header, number, frames, size), = sent(endpoint, first, version:)
     server_id = header.scid
     assert_equal [SCID, 0, [0..0]], [header.dcid, number, frames.grep(QUIC::Wire::Frame::Ack).first.ranges]
     assert_operator size, :<, 100
     assert_equal server_id, handle.server_connection_id
-    route = endpoint.receive(initial(first:, dcid: server_id, packet_number: 1, frames: [crypto(one.bytesize, two)]), from: CLIENT, now: 0.01)
+    route = endpoint.receive(initial(first:, version:, dcid: server_id, packet_number: 1, frames: [crypto(one.bytesize, two)]),
+      from: CLIENT, now: 0.01)
     assert_instance_of QUIC::Route::ClientHello, route
-    assert_empty sent(endpoint, first)
+    assert_empty sent(endpoint, first, version:)
     tls_config = server_config
     connection = endpoint.accept(handle, tls_config:, keyring: server_keyring(config: tls_config), now: 0.01)
-    keys = QUIC::Crypto::Initial.derive(dcid: first, version: QUIC::Version::V1).server
+    keys = QUIC::Crypto::Initial.derive(dcid: first, version: connection.version).server
     flight = connection.transmits(now: 0.01).first.payload
     unmasked = QUIC::Wire::Packet.parse(flight, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     assert_equal [server_id, 1], [unmasked.header.scid, unmasked.packet_number]
@@ -76,16 +78,16 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   # A refusal after an ACK comes from the same connection ID, with the
   # next packet number, and forgets the offer by both its IDs.
   def test_a_refusal_after_an_ack
-    (one, _), first = halves
+    (one, _), first, version = halves
     endpoint = endpoint()
-    handle = endpoint.receive(initial(first:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
+    handle = endpoint.receive(initial(first:, version:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
     endpoint.admit(handle, now: 0.0)
-    (ack, = sent(endpoint, first))
+    (ack, = sent(endpoint, first, version:))
     endpoint.refuse(handle)
-    (header, number, frames, _), = sent(endpoint, first)
+    (header, number, frames, _), = sent(endpoint, first, version:)
     assert_equal [ack.first.scid, 1], [header.scid, number]
     assert_equal QUIC::ErrorCode::CONNECTION_REFUSED, frames.grep(QUIC::Wire::Frame::ConnectionClose).first.code
-    late = initial(first:, dcid: ack.first.scid, packet_number: 1, frames: [QUIC::Wire::Frame::Ping.new])
+    late = initial(first:, version:, dcid: ack.first.scid, packet_number: 1, frames: [QUIC::Wire::Frame::Ping.new])
     refute_kind_of QUIC::Route::ClientHello, endpoint.receive(late, from: CLIENT, now: 0.01)
   end
 
@@ -93,13 +95,13 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   # decided on is refused when it expires, from the server's connection
   # ID, and is forgotten by both its IDs, with what it kept.
   def test_an_acknowledged_offer_that_expires
-    (one, _), first = halves
+    (one, _), first, version = halves
     endpoint = endpoint()
-    handle = endpoint.receive(initial(first:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
+    handle = endpoint.receive(initial(first:, version:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
     endpoint.admit(handle, now: 0.0)
-    (ack, = sent(endpoint, first))
+    (ack, = sent(endpoint, first, version:))
     endpoint.handle_timeout(now: QUIC::Endpoint::HANDLE_LIFETIME)
-    (header, number, frames, _), = sent(endpoint, first)
+    (header, number, frames, _), = sent(endpoint, first, version:)
     assert_equal [ack.first.scid, 1], [header.scid, number]
     assert_equal QUIC::ErrorCode::CONNECTION_REFUSED, frames.grep(QUIC::Wire::Frame::ConnectionClose).first.code
     assert_raises(QUIC::Error::StateError) { endpoint.refuse(handle) }
@@ -110,14 +112,14 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   # RFC 9000 "Datagram Size": an Initial of the offer's in a datagram
   # under 1200 bytes is dropped, and not acknowledged.
   def test_no_ack_of_a_short_datagram
-    (one, _), first = halves
+    (one, _), first, version = halves
     endpoint = endpoint()
-    handle = endpoint.receive(initial(first:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
+    handle = endpoint.receive(initial(first:, version:, dcid: first, packet_number: 0, frames: [crypto(0, one)]), from: CLIENT, now: 0.0).handle
     endpoint.admit(handle, now: 0.0)
-    sent(endpoint, first)
-    ping = initial(first:, dcid: handle.server_connection_id, packet_number: 1, frames: [QUIC::Wire::Frame::Ping.new], size: 0)
+    sent(endpoint, first, version:)
+    ping = initial(first:, version:, dcid: handle.server_connection_id, packet_number: 1, frames: [QUIC::Wire::Frame::Ping.new], size: 0)
     assert_equal QUIC::Route::Drop.new(reason: :too_short), endpoint.receive(ping, from: CLIENT, now: 0.0)
-    assert_empty sent(endpoint, first)
+    assert_empty sent(endpoint, first, version:)
   end
 
   # Initial packets of a few bytes, each eliciting an ACK, and with gaps
@@ -126,8 +128,8 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   # Endpoint drops such datagrams before an offer reads them, so they are
   # given to the offer itself here.
   def test_the_acks_keep_to_the_amplification_limit
-    (one, _), first = halves
-    handle = QUIC::Endpoint::Handle.new(remote: CLIENT, version: QUIC::Version::V1, destination_connection_id: first, source_connection_id: SCID,
+    (one, _), first, version = halves
+    handle = QUIC::Endpoint::Handle.new(remote: CLIENT, version:, destination_connection_id: first, source_connection_id: SCID,
       original_destination_connection_id: first, retry_source_connection_id: nil, expires_at: 3.0, address_validated: false)
     give = lambda do |datagram|
       handle.keep(datagram, from: CLIENT, to: nil, ecn: :not_ect)
@@ -135,9 +137,9 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
       handle.choose_connection_id("s".b * 8) unless handle.server_connection_id
       handle.acknowledgment(now: 0.0)
     end
-    sent = [give.(initial(first:, dcid: first, packet_number: 0, frames: [crypto(0, one)]))]
+    sent = [give.(initial(first:, version:, dcid: first, packet_number: 0, frames: [crypto(0, one)]))]
     (1..300).each do |number|
-      sent << give.(initial(first:, dcid: "s".b * 8, packet_number: number * 2, frames: [QUIC::Wire::Frame::Ping.new], size: 0))
+      sent << give.(initial(first:, version:, dcid: "s".b * 8, packet_number: number * 2, frames: [QUIC::Wire::Frame::Ping.new], size: 0))
       assert_operator sent.compact.sum(&:bytesize), :<=, 3 * handle.buffered
     end
     assert_includes sent, nil

@@ -53,7 +53,7 @@ class RaihaQUICConnectionHandshakeTest < Minitest::Test
     client = client_connection
     datagram = client.transmits(now: 0.0).first.payload
     packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
-    initial = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: QUIC::Version::V1)
+    initial = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: client.version)
     unmasked = packet.unmask(initial.client.header_protection, largest: nil)
     frames = QUIC::Wire::Frame.parse(unmasked.open(initial.client.aead), packet_type: :initial, ack_delay_exponent: 3)
     assert_equal [0], unmasked.packet_number.then { [_1] }
@@ -103,7 +103,7 @@ class RaihaQUICConnectionHandshakeTest < Minitest::Test
       server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
       reply.each { client.receive(_1.payload, from: SERVER, now: 0.0) }
       handshake(client, server)
-      server.receive(client_one_rtt(keylog, dcid: server_id, payload:), from: CLIENT, now: 1.0)
+      server.receive(client_one_rtt(keylog, dcid: server_id, payload:, version: server.version), from: CLIENT, now: 1.0)
       assert server.closing?
       assert_equal [QUIC::ErrorCode::PROTOCOL_VIOLATION, type], [server.close_reason.code, server.close_reason.frame_type]
     end

@@ -224,8 +224,9 @@ class RaihaQUICEndpointServerTest < Minitest::Test
     assert_equal CLIENT, route.transmit.destination
     assert_equal SERVER, route.transmit.source
     negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
-    assert_equal [SCID, DCID, QUIC::Version::V1.number], [negotiation.dcid, negotiation.scid, negotiation.versions.first]
-    assert_equal [2, 0x0a0a_0a0a], [negotiation.versions.size, negotiation.versions.last & 0x0f0f_0f0f]
+    assert_equal [SCID, DCID], [negotiation.dcid, negotiation.scid]
+    assert_equal QUIC::Config.new.versions.map(&:number), negotiation.versions[0...-1]
+    assert_equal 0x0a0a_0a0a, negotiation.versions.last & 0x0f0f_0f0f
   end
 
   # RFC 9368 "Server Deployments of QUIC": the versions offered, while a

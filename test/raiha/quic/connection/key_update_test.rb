@@ -30,9 +30,9 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   # update and acknowledges the packet that started it with its new keys.
   def test_the_server_follows_a_key_update
     server, keylog, server_id, now = connected
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, phase: 1), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, phase: 1), from: CLIENT, now:)
     assert_equal [QUIC::Event::KeyUpdated.new(phase: 1)], events(server).grep(QUIC::Event::KeyUpdated)
-    opened = server.transmits(now: now + 1.0).map { server_one_rtt(keylog, _1.payload, phase: 1) }
+    opened = server.transmits(now: now + 1.0).map { server_one_rtt(keylog, _1.payload, version: server.version, phase: 1) }
     refute_empty opened
     assert opened.all? { |bit, _, _| bit == 1 }, opened.inspect
     assert opened.flat_map(&:last).grep(QUIC::Wire::Frame::Ack).any? { _1.largest == 1000 }
@@ -42,7 +42,7 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   def test_the_tracer_is_told
     tracer = QUICRecovery::RecordingTracer.new
     server, keylog, server_id, now = connected(tracer:)
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, phase: 1), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, phase: 1), from: CLIENT, now:)
     assert_equal [{ level: :one_rtt, now: }], tracer.of(:key_updated)
   end
 
@@ -50,12 +50,13 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   # phase opens until three PTOs after the update, and not after.
   def test_the_previous_keys_go_three_ptos_after_the_update
     server, keylog, server_id, now = connected
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 1000, phase: 1), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 1000, phase: 1), from: CLIENT, now:)
     deadline = now + 3 * server.path.rtt.pto_period
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 998), from: CLIENT, now: deadline - 0.001)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 998), from: CLIENT,
+      now: deadline - 0.001)
     server.handle_timeout(now: deadline)
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 999), from: CLIENT, now: deadline)
-    opened = server.transmits(now: deadline + 1.0).filter_map { server_one_rtt(keylog, _1.payload, phase: 1) }
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 999), from: CLIENT, now: deadline)
+    opened = server.transmits(now: deadline + 1.0).filter_map { server_one_rtt(keylog, _1.payload, version: server.version, phase: 1) }
     acked = opened.flat_map(&:last).grep(QUIC::Wire::Frame::Ack).flat_map(&:ranges)
     assert acked.any? { _1.cover?(998) }, acked.inspect
     refute acked.any? { _1.cover?(999) }, acked.inspect
@@ -73,11 +74,14 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   def due_to_update
     server, keylog, server_id, now = connected
     server.transmits(now:)
-    100.times { server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 1000 + _1), from: CLIENT, now:) }
-    first = server.transmits(now:).map { server_one_rtt(keylog, _1.payload, phase: 0) }
+    100.times do |index|
+      server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 1000 + index), from: CLIENT, now:)
+    end
+    first = server.transmits(now:).map { server_one_rtt(keylog, _1.payload, version: server.version, phase: 0) }
     refute_empty first
     assert first.all?, "the server keeps its first keys until a packet of them is acknowledged"
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: ack_of(first.map { _2 }.max), packet_number: 1100), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: ack_of(first.map { _2 }.max), version: server.version,
+      packet_number: 1100), from: CLIENT, now:)
     [server, keylog, server_id, now]
   end
 
@@ -85,17 +89,18 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   # opened with its new keys.
   def updated_by_server
     server, keylog, server_id, now = due_to_update
-    [server, keylog, server_id, now, server.transmits(now: now + 1.0).map { server_one_rtt(keylog, _1.payload, phase: 1) }]
+    [server, keylog, server_id, now, server.transmits(now: now + 1.0).map { server_one_rtt(keylog, _1.payload, version: server.version, phase: 1) }]
   end
 
   # A probe of a path due as the key update is goes with the new keys.
   def test_a_probe_of_a_path_after_the_update
     server, keylog, server_id, now = due_to_update
     challenge = QUIC::Wire::Frame.encode([QUIC::Wire::Frame::PathChallenge.new(data: "abcdefgh".b)], ack_delay_exponent: 3)
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: challenge, packet_number: 1101), from: CLIENT, now: now + 1.0)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: challenge, version: server.version, packet_number: 1101), from: CLIENT,
+      now: now + 1.0)
     sent = server.transmits(now: now + 1.0)
     refute_empty sent
-    assert sent.all? { server_one_rtt(keylog, _1.payload, phase: 1) }
+    assert sent.all? { server_one_rtt(keylog, _1.payload, version: server.version, phase: 1) }
   end
 
   def test_the_server_updates_its_keys
@@ -110,7 +115,8 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   def test_an_ack_with_older_keys_closes
     server, keylog, server_id, now, updated = updated_by_server
     largest = updated.map { _2 }.max
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: ack_of(largest), packet_number: 1101), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: ack_of(largest), version: server.version, packet_number: 1101),
+      from: CLIENT, now:)
     assert server.closing?
     assert_equal QUIC::ErrorCode::KEY_UPDATE_ERROR, server.close_reason.code
   end
@@ -119,8 +125,8 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   # the server has acknowledged a packet of its new keys: KEY_UPDATE_ERROR.
   def test_an_update_again_before_an_ack_closes
     server, keylog, server_id, now = connected
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 1000, phase: 1), from: CLIENT, now:)
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 1001, phase: 2), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 1000, phase: 1), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 1001, phase: 2), from: CLIENT, now:)
     assert server.closing?
     assert_equal QUIC::ErrorCode::KEY_UPDATE_ERROR, server.close_reason.code
   end
@@ -129,9 +135,10 @@ class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   # update again.
   def test_an_update_again_after_an_ack
     server, keylog, server_id, now = connected
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 1000, phase: 1), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 1000, phase: 1), from: CLIENT, now:)
     server.transmits(now: now + 1.0)
-    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, packet_number: 1001, phase: 2), from: CLIENT, now: now + 1.0)
+    server.receive(client_one_rtt(keylog, dcid: server_id, payload: PING, version: server.version, packet_number: 1001, phase: 2),
+      from: CLIENT, now: now + 1.0)
     refute server.closing?
     assert_equal [1, 2], events(server).grep(QUIC::Event::KeyUpdated).map(&:phase)
   end

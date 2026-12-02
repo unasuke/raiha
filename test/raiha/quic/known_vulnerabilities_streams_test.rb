@@ -29,7 +29,7 @@ class RaihaQUICKnownVulnerabilitiesStreamsTest < Minitest::Test
   # The client's 1-RTT packet of `frames`, given to `server`.
   def send_frames(server, *frames)
     payload = QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3)
-    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, packet_number: @number += 1), from: CLIENT, now: 0.1)
+    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, version: server.version, packet_number: @number += 1), from: CLIENT, now: 0.1)
   end
 
   def stream(stream_id, offset, data) = QUIC::Wire::Frame::Stream.new(stream_id:, offset:, data: data.b, fin: false)

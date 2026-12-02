@@ -31,7 +31,7 @@ class RaihaQUICConnectionStreamViolationsTest < Minitest::Test
 
   # The client's 1-RTT packet of `payload`, given to `server`.
   def send_payload(server, payload)
-    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, packet_number: @number += 1), from: CLIENT, now: 0.1)
+    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, version: server.version, packet_number: @number += 1), from: CLIENT, now: 0.1)
   end
 
   def send_frames(server, *frames) = send_payload(server, Frame.encode(frames, ack_delay_exponent: 3))

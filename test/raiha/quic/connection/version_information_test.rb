@@ -8,16 +8,19 @@ require "support/quic_recovery"
 class RaihaQUICConnectionVersionInformationTest < Minitest::Test
   include QUICPair
 
-  VI = QUIC::TransportParameters::VersionInformation
-  V2_NUMBER = 0x6b33_43cf
-
-  # A Config whose transport parameters carry `information` in place of the
-  # connection's.
-  def claiming(information)
+  # A Config of `config` whose transport parameters carry `information` in
+  # place of the connection's, or what `change` makes of the connection's.
+  def claiming(information = nil, change: nil, **config)
     Class.new(QUIC::Config) do
-      define_method(:transport_parameters) { |**options| super(**options).with(version_information: information) }
-    end.new
+      define_method(:transport_parameters) do |**options|
+        parameters = super(**options)
+        parameters.with(version_information: change ? change.(parameters.version_information) : information)
+      end
+    end.new(**config)
   end
+
+  # The supported version that is not `number`.
+  def other_than(number) = QUIC::Version::SUPPORTED.map(&:number).find { _1 != number }
 
   def run_pair(client_config: QUIC::Config.new, server_config: QUIC::Config.new)
     client = client_connection(config: client_config)
@@ -33,37 +36,48 @@ class RaihaQUICConnectionVersionInformationTest < Minitest::Test
     handshake(client, server)
     assert client.handshake_confirmed?
     sent = tracers.transform_values { |tracer| tracer.of(:parameters_set).find { _1[:owner] == :local }[:parameters].version_information }
-    # Each offers version 1 and a reserved version last (RFC 9368 "Version
-    # Information").
-    sent.each_value do |information|
-      assert_equal [1, 1], [information.chosen, information.available.first]
-      assert_equal [2, 0x0a0a_0a0a], [information.available.size, information.available.last & 0x0f0f_0f0f]
+    # Each chooses the version in use, and offers the versions of its Config
+    # and a reserved version last (RFC 9368 "Version Information").
+    { client:, server: }.each do |side, connection|
+      information = sent.fetch(side)
+      assert_equal connection.version.number, information.chosen
+      assert_equal QUIC::Config.new.versions.map(&:number), information.available[0...-1]
+      assert_equal 0x0a0a_0a0a, information.available.last & 0x0f0f_0f0f
     end
   end
 
+  # The client's Available Versions hold the version it says it chose, as
+  # RFC 9368 requires, and the one its Initial came in.
   def test_the_client_chooses_another_version_than_its_initial
-    _client, server = run_pair(client_config: claiming(VI.new(chosen: V2_NUMBER, available: [V2_NUMBER, 1])))
+    choosing_another = lambda do |information|
+      other = other_than(information.chosen)
+      information.with(chosen: other, available: [other, information.chosen])
+    end
+    client, server = run_pair(client_config: claiming(change: choosing_another))
     assert_equal QUIC::ErrorCode::VERSION_NEGOTIATION_ERROR, server.close_reason&.code
-    assert_equal "the client's chosen version 0x6b3343cf is not 0x00000001, the version its Initial came in", server.close_reason.reason
+    assert_equal format("the client's chosen version 0x%08x is not 0x%08x, the version its Initial came in", other_than(client.version.number),
+      client.version.number), server.close_reason.reason
   end
 
   def test_the_server_chooses_another_version_than_the_one_in_use
-    client, = run_pair(server_config: claiming(VI.new(chosen: V2_NUMBER, available: [V2_NUMBER])))
+    client, = run_pair(server_config: claiming(change: ->(information) { information.with(chosen: other_than(information.chosen)) }))
     assert_equal QUIC::ErrorCode::VERSION_NEGOTIATION_ERROR, client.close_reason&.code
-    assert_equal "the server's chosen version 0x6b3343cf is not 0x00000001, the version in use", client.close_reason.reason
+    assert_equal format("the server's chosen version 0x%08x is not 0x%08x, the version in use", other_than(client.version.number),
+      client.version.number), client.close_reason.reason
   end
 
   # RFC 9368 "Version Downgrade Prevention": a peer of version 1 alone may
   # send none.
   def test_a_version_1_peer_may_send_none
-    client, server = run_pair(client_config: claiming(nil), server_config: claiming(nil))
+    v1 = [QUIC::Version::V1]
+    client, server = run_pair(client_config: claiming(nil, versions: v1), server_config: claiming(nil, versions: v1))
     assert client.handshake_confirmed?
     assert server.handshake_confirmed?
   end
 
   # A server's Available Versions may be empty.
   def test_a_server_may_offer_no_version
-    client, = run_pair(server_config: claiming(VI.new(chosen: 1, available: [])))
+    client, = run_pair(server_config: claiming(change: ->(information) { information.with(available: []) }))
     assert client.handshake_confirmed?
   end
 

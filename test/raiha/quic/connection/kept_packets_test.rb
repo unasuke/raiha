@@ -37,7 +37,7 @@ class RaihaQUICConnectionKeptPacketsTest < Minitest::Test
     initial.each { client.receive(_1, from: SERVER, now: 0.05) }
     assert client.handshake_complete?
     acks = client.transmits(now: 0.05).flat_map { packets(_1.payload) }.select { _1.first == :handshake }.map(&:last)
-    keys = one_rtt_keys(keylog, "CLIENT_HANDSHAKE_TRAFFIC_SECRET")
+    keys = one_rtt_keys(keylog, "CLIENT_HANDSHAKE_TRAFFIC_SECRET", version: client.version)
     unmasked = QUIC::Wire::Packet.parse(acks.fetch(0), dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     ack = QUIC::Wire::Frame.parse(unmasked.open(keys.aead), packet_type: :handshake, ack_delay_exponent: 3)
       .grep(QUIC::Wire::Frame::Ack).first

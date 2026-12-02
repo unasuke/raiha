@@ -39,15 +39,16 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   # The ClientHello a client's first Initial carries.
   def client_hello(datagram)
     packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
-    keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: QUIC::Version::V1).client
+    keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: packet.header.version).client
     payload = packet.unmask(keys.header_protection, largest: nil).open(keys.aead)
     QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto).sum("".b, &:data)
   end
 
-  # A client's Initial of 1200 bytes to `dcid` with `frames`.
-  def initial(dcid:, packet_number:, frames:)
-    header = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid:, scid: SCID)
-    keys = QUIC::Crypto::Initial.derive(dcid:, version: QUIC::Version::V1).client
+  # A client's Initial of `version`, of 1200 bytes, to `dcid` with
+  # `frames`.
+  def initial(dcid:, version:, packet_number:, frames:)
+    header = QUIC::Wire::LongHeader.new(type: :initial, version:, dcid:, scid: SCID)
+    keys = QUIC::Crypto::Initial.derive(dcid:, version:).client
     payload = QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3)
     seal = ->(length) { QUIC::Wire::Packet.seal(header, packet_number:, packet_number_length: 2, payload: payload.ljust(length, "\0".b), keys:) }
     first = seal.(payload.bytesize)
@@ -58,13 +59,13 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   # connection ID.
   def split_client_hello
     first = client_connection.transmits(now: 0.0).first.payload
-    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     hello = client_hello(first)
     half = hello.bytesize / 2
     [0, 1].map do |part|
       offset = part * half
       data = part.zero? ? hello.byteslice(0, half) : hello.byteslice(half..)
-      initial(dcid:, packet_number: part, frames: [QUIC::Wire::Frame::Crypto.new(offset:, data:)])
+      initial(dcid: header.dcid, version: header.version, packet_number: part, frames: [QUIC::Wire::Frame::Crypto.new(offset:, data:)])
     end
   end
 
@@ -101,12 +102,12 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   # anyone who saw the first can make, does not end the offer.
   def test_nothing_more_is_read_once_the_client_hello_is_whole
     first = client_connection.transmits(now: 0.0).first.payload
-    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     endpoint = endpoint()
     handle = endpoint.receive(first, from: CLIENT, now: 0.0).handle
     endpoint.admit(handle, now: 0.0)
     more = QUIC::Wire::Frame::Crypto.new(offset: client_hello(first).bytesize, data: "\x01".b)
-    assert_nil endpoint.receive(initial(dcid:, packet_number: 7, frames: [more]), from: CLIENT, now: 0.0)
+    assert_nil endpoint.receive(initial(dcid: header.dcid, version: header.version, packet_number: 7, frames: [more]), from: CLIENT, now: 0.0)
     assert_equal 2, handle.datagrams.size
     assert_equal QUIC::Endpoint::HANDLE_LIFETIME, endpoint.next_timeout
   end
@@ -169,7 +170,8 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
     handle = endpoint.receive(client_connection.transmits(now: 0.0).first.payload, from: CLIENT, now: 0.0).handle
     endpoint.admit(handle, now: 0.0)
     accept(endpoint, handle)
-    datagram = initial(dcid: "d".b * 8, packet_number: 0, frames: [QUIC::Wire::Frame::Crypto.new(offset: 0, data: "\x01\x00\x00\x05hello".b)])
+    broken = QUIC::Wire::Frame::Crypto.new(offset: 0, data: "\x01\x00\x00\x05hello".b)
+    datagram = initial(dcid: "d".b * 8, version: QUIC::Version::V1, packet_number: 0, frames: [broken])
     other = ["192.0.2.7", 7]
     handle = endpoint.receive(datagram, from: other, now: 0.0).handle
     assert_nil endpoint.admit(handle, now: 0.0)
@@ -249,10 +251,10 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
     assert_instance_of QUIC::Wire::Retry, packet
     assert packet.authentic?(header.dcid)
     assert_equal header.scid, packet.dcid
-    assert_equal QUIC::RetryToken::Verified.new(original_destination_connection_id: header.dcid, version: 1),
+    assert_equal QUIC::RetryToken::Verified.new(original_destination_connection_id: header.dcid, version: header.version.number),
       QUIC::RetryToken.verify(packet.token, key: "r".b * 32, address: CLIENT, time: NOW)
-    again = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid: packet.scid, scid: SCID, token: packet.token)
-    keys = QUIC::Crypto::Initial.derive(dcid: packet.scid, version: QUIC::Version::V1).client
+    again = QUIC::Wire::LongHeader.new(type: :initial, version: header.version, dcid: packet.scid, scid: SCID, token: packet.token)
+    keys = QUIC::Crypto::Initial.derive(dcid: packet.scid, version: header.version).client
     again = QUIC::Wire::Packet.seal(again, packet_number: 1, packet_number_length: 2, payload: "\x01".b.ljust(1200, "\0".b), keys:)
     route = endpoint.receive(again, from: CLIENT, now: 0.1)
     assert route.address_validated
@@ -300,9 +302,10 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   end
 
   # What the Endpoint sent itself, each as the frames of the server's
-  # Initial packet to the client whose first connection ID was `dcid`.
-  def closes(endpoint, dcid)
-    keys = QUIC::Crypto::Initial.derive(dcid:, version: QUIC::Version::V1).server
+  # Initial packet of `version` to the client whose first connection ID was
+  # `dcid`.
+  def closes(endpoint, dcid, version:)
+    keys = QUIC::Crypto::Initial.derive(dcid:, version:).server
     [].tap { |sent| endpoint.each_transmit(now: 0.0) { sent << _1 } }.map do |transmit|
       assert_equal CLIENT, transmit.destination
       payload = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil).open(keys.aead)
@@ -314,12 +317,13 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   # offer with a CONNECTION_CLOSE of the alert as CRYPTO_ERROR.
   def test_a_broken_client_hello
     endpoint = endpoint()
-    datagram = initial(dcid: "d".b * 8, packet_number: 0, frames: [QUIC::Wire::Frame::Crypto.new(offset: 0, data: "\x01\x00\x00\x05hello".b)])
+    broken = QUIC::Wire::Frame::Crypto.new(offset: 0, data: "\x01\x00\x00\x05hello".b)
+    datagram = initial(dcid: "d".b * 8, version: QUIC::Version::V1, packet_number: 0, frames: [broken])
     handle = endpoint.receive(datagram, from: CLIENT, now: 0.0).handle
     assert_nil endpoint.admit(handle, now: 0.0)
     assert_nil endpoint.next_timeout
     assert_raises(QUIC::Error::StateError) { endpoint.admit(handle, now: 0.0) }
-    close, = closes(endpoint, "d".b * 8).flatten
+    close, = closes(endpoint, "d".b * 8, version: QUIC::Version::V1).flatten
     assert_equal [QUIC::ErrorCode.crypto_error(TLS::IANA.alert_code(:decode_error)), 0x06], [close.code, close.frame_type]
   end
 
@@ -328,10 +332,10 @@ class RaihaQUICEndpointAcceptTest < Minitest::Test
   def test_crypto_past_the_limit
     endpoint = endpoint()
     offset = TLS::Handshake::Acceptor::MAX_CLIENT_HELLO_SIZE
-    datagram = initial(dcid: "d".b * 8, packet_number: 0, frames: [QUIC::Wire::Frame::Crypto.new(offset:, data: "x".b)])
+    datagram = initial(dcid: "d".b * 8, version: QUIC::Version::V1, packet_number: 0, frames: [QUIC::Wire::Frame::Crypto.new(offset:, data: "x".b)])
     handle = endpoint.receive(datagram, from: CLIENT, now: 0.0).handle
     assert_nil endpoint.admit(handle, now: 0.0)
     assert_nil endpoint.next_timeout
-    assert_equal [QUIC::ErrorCode::CRYPTO_BUFFER_EXCEEDED], closes(endpoint, "d".b * 8).flatten.map(&:code)
+    assert_equal [QUIC::ErrorCode::CRYPTO_BUFFER_EXCEEDED], closes(endpoint, "d".b * 8, version: QUIC::Version::V1).flatten.map(&:code)
   end
 end

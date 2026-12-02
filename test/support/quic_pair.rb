@@ -32,33 +32,33 @@ module QUICPair
     QUIC::Connection.server(config:, tls_config:, keyring:, time:, now:, **options)
   end
 
-  # The 1-RTT keys of the secret `label` names in `keylog`, after `phase`
-  # key updates.
-  def one_rtt_keys(keylog, label, phase: 0)
+  # The 1-RTT keys of `version` from the secret `label` names in
+  # `keylog`, after `phase` key updates.
+  def one_rtt_keys(keylog, label, version:, phase: 0)
     secret = keylog.secret(label) or raise "no #{label} in the key log"
     suite = TLS::CipherSuite::TLS_AES_128_GCM_SHA256
-    keys = QUIC::Crypto::Keys.derive(suite:, secret:, version: QUIC::Version::V1)
+    keys = QUIC::Crypto::Keys.derive(suite:, secret:, version:)
     phase.times do
-      secret = QUIC::Crypto::Keys.next_secret(suite:, secret:, version: QUIC::Version::V1)
-      keys = keys.update(suite:, secret:, version: QUIC::Version::V1)
+      secret = QUIC::Crypto::Keys.next_secret(suite:, secret:, version:)
+      keys = keys.update(suite:, secret:, version:)
     end
     keys
   end
 
   # A 1-RTT packet of `payload` as the client would send it to the server
-  # whose connection ID is `dcid`, sealed with the client's keys of `phase`
-  # from `keylog`.
-  def client_one_rtt(keylog, dcid:, payload:, packet_number: 1000, phase: 0)
-    keys = one_rtt_keys(keylog, "CLIENT_TRAFFIC_SECRET_0", phase:)
+  # whose connection ID is `dcid`, sealed with the client's keys of
+  # `version` and `phase` from `keylog`.
+  def client_one_rtt(keylog, dcid:, payload:, version:, packet_number: 1000, phase: 0)
+    keys = one_rtt_keys(keylog, "CLIENT_TRAFFIC_SECRET_0", version:, phase:)
     QUIC::Wire::Packet.seal(QUIC::Wire::ShortHeader.new(dcid:, key_phase: phase & 1), packet_number:, packet_number_length: 2,
       payload: payload.ljust(40, "\0".b), keys:)
   end
 
   # The Key Phase bit, packet number and frames of the server's 1-RTT
-  # packet in `datagram`, opened with its keys of `phase` from `keylog`;
-  # nil when it does not open with them.
-  def server_one_rtt(keylog, datagram, phase:)
-    keys = one_rtt_keys(keylog, "SERVER_TRAFFIC_SECRET_0", phase:)
+  # packet in `datagram`, opened with its keys of `version` and `phase`
+  # from `keylog`; nil when it does not open with them.
+  def server_one_rtt(keylog, datagram, version:, phase:)
+    keys = one_rtt_keys(keylog, "SERVER_TRAFFIC_SECRET_0", version:, phase:)
     unmasked = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     payload = unmasked.open(keys.aead) or return nil
     [unmasked.header.key_phase, unmasked.packet_number, QUIC::Wire::Frame.parse(payload, packet_type: :one_rtt, ack_delay_exponent: 3)]
