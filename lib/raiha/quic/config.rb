@@ -58,7 +58,7 @@ module Raiha::QUIC
     :initial_max_data, :initial_max_stream_data_bidi_local, :initial_max_stream_data_bidi_remote, :initial_max_stream_data_uni,
     :initial_max_streams_bidi, :initial_max_streams_uni,
     :max_ack_delay, :ack_delay_exponent, :active_connection_id_limit, :disable_active_migration, :max_datagram_frame_size,
-    :versions, :connection_id_length, :initial_max_datagram_size, :enable_pmtud,
+    :versions, :offered_versions, :deployed_versions, :connection_id_length, :initial_max_datagram_size, :enable_pmtud,
     :max_stream_receive_window, :max_receive_window, :max_send_buffer,
     :congestion_control, :initial_window, :startup, :pacing_granularity, :max_transmit_size, :fast_convergence, :beta_ecn,
     :retry_token_key, :stateless_reset_key, :preferred_address, :address_families, :ecn_address_families
@@ -83,8 +83,10 @@ module Raiha::QUIC
     ].freeze
 
     # Beside the rules of the transport parameters themselves: the versions
-    # are supported ones, the connection IDs this end issues are 0 to 20
-    # bytes, a datagram is 1200 bytes at least (RFC 9000 "Datagram Size"),
+    # are supported ones, each once, those offered some of them, and those
+    # fully deployed some of those offered (RFC 9368 "Server Deployments of
+    # QUIC"); the connection IDs this end issues are 0 to 20 bytes, a
+    # datagram is 1200 bytes at least (RFC 9000 "Datagram Size"),
     # and the receive windows can grow from the initial ones: the stream
     # window to each initial stream limit, and the connection window to the
     # initial limit and to 1.5 times the stream window. The initial window
@@ -102,7 +104,7 @@ module Raiha::QUIC
       initial_max_streams_bidi: 100, initial_max_streams_uni: 100,
       max_ack_delay: 0.025, ack_delay_exponent: 3, active_connection_id_limit: 8, disable_active_migration: false,
       max_datagram_frame_size: nil,
-      versions: [Version::V1], connection_id_length: 8, initial_max_datagram_size: 1200, enable_pmtud: true,
+      versions: [Version::V2, Version::V1], offered_versions: nil, deployed_versions: nil, connection_id_length: 8, initial_max_datagram_size: 1200, enable_pmtud: true,
       max_stream_receive_window: 6 * 1024 * 1024, max_receive_window: 15 * 1024 * 1024, max_send_buffer: 15 * 1024 * 1024,
       congestion_control: DEFAULT_CONGESTION_CONTROL, initial_window: DEFAULT_INITIAL_WINDOW, startup: nil, pacing_granularity: 0.001,
       max_transmit_size: nil, fast_convergence: true, beta_ecn: nil, retry_token_key: nil, stateless_reset_key: nil,
@@ -116,6 +118,12 @@ module Raiha::QUIC
       )
       raise ArgumentError, "no versions" if versions.empty?
       versions.each { |version| raise ArgumentError, "#{version.inspect} is no supported version" unless Version::SUPPORTED.include?(version) }
+      raise ArgumentError, "a version twice in #{versions.map(&:number).inspect}" unless versions.uniq.size == versions.size
+      if offered_versions
+        raise ArgumentError, "no offered_versions" if offered_versions.empty?
+        check_subset(:offered_versions, offered_versions, :versions, versions)
+      end
+      check_subset(:deployed_versions, deployed_versions, :offered_versions, offered_versions || versions) if deployed_versions
       unless connection_id_length.between?(0, Wire::CONNECTION_ID_MAX_LENGTH)
         raise ArgumentError, "connection_id_length #{connection_id_length} is not 0 to 20"
       end
@@ -155,6 +163,8 @@ module Raiha::QUIC
       stateless_reset_key = stateless_reset_key&.b&.freeze
       # A copy, so that making it shareable does not freeze the caller's.
       versions = Ractor.make_shareable(versions, copy: true)
+      offered_versions = Ractor.make_shareable(offered_versions, copy: true)
+      deployed_versions = Ractor.make_shareable(deployed_versions, copy: true)
       preferred_address = Ractor.make_shareable(preferred_address, copy: true)
       address_families = Ractor.make_shareable(address_families, copy: true)
       ecn_address_families = Ractor.make_shareable(ecn_address_families, copy: true)
@@ -167,6 +177,27 @@ module Raiha::QUIC
     end
 
     def masked_members = %i[retry_token_key stateless_reset_key]
+
+    # The versions a server's Version Negotiation packet lists, the Offered
+    # Versions of RFC 9368 "Server Deployments of QUIC": `offered_versions`,
+    # or `versions` when nil. A client reads neither this nor `deployed`.
+    def offered = offered_versions || versions
+
+    # The versions every server of the deployment supports, the Fully
+    # Deployed Versions of RFC 9368, which a server's Available Versions
+    # list and it changes to by compatible version negotiation:
+    # `deployed_versions`, or `offered` when nil. While a version is added
+    # to the deployment or taken out, they are fewer, so that no client
+    # takes the difference for a downgrade.
+    def deployed = deployed_versions || offered
+
+    # `subset`, the setting `name`, is some of `superset`, the setting
+    # `of`, each once.
+    private def check_subset(name, subset, of, superset)
+      raise ArgumentError, "a version twice in #{name}" unless subset.uniq.size == subset.size
+      return if (subset - superset).empty?
+      raise ArgumentError, "#{name} #{subset.map(&:number).inspect} are not some of #{of} #{superset.map(&:number).inspect}"
+    end
 
     private def check_preferred_address(preferred_address, connection_id_length)
       raise ArgumentError, "a preferred address with zero-length connection IDs" if connection_id_length.zero?
@@ -182,15 +213,16 @@ module Raiha::QUIC
     end
 
     # The transport parameters a connection with these settings sends, with
-    # its connection IDs and, for a server, its token and preferred address.
+    # its connection IDs, its version information (RFC 9368) and, for a
+    # server, its token and preferred address.
     def transport_parameters(
       initial_source_connection_id:, original_destination_connection_id: nil, retry_source_connection_id: nil,
-      stateless_reset_token: nil, preferred_address: nil
+      stateless_reset_token: nil, preferred_address: nil, version_information: nil
     )
       parameters = to_h.slice(*TRANSPORT_PARAMETERS).merge(max_datagram_frame_size: max_datagram_frame_size || 0)
       TransportParameters.new(
         **parameters, initial_source_connection_id:, original_destination_connection_id:, retry_source_connection_id:,
-        stateless_reset_token:, preferred_address:
+        stateless_reset_token:, preferred_address:, version_information:
       )
     end
   end

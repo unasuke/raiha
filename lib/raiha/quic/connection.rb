@@ -93,12 +93,17 @@ module Raiha::QUIC
     # A client connection to `remote` ([host, port]), with its first
     # Initial packet waiting to be sent. `tls_config` has the QUIC profile.
     # The connection's Source Connection ID is `source_connection_id`, which
-    # an Endpoint routes by, or one of its own. `token` is one a server gave
-    # in a NEW_TOKEN frame, which the Initials carry until a Retry's takes
-    # its place (RFC 9000 "Address Validation for Future Connections").
-    # `session` is a QUIC::Session to resume, offered if TLS still may. With
-    # `early_data: true` the client sends 0-RTT on it when TLS can and the
-    # session is of the connection's version: what streams and DATAGRAM
+    # an Endpoint routes by, or one of its own. `token` is a QUIC::Token a
+    # server gave in a NEW_TOKEN frame, which the Initials carry until a
+    # Retry's takes its place (RFC 9000 "Address Validation for Future
+    # Connections"), when it is of the version the connection starts in;
+    # the tracer hears of one that is not.
+    # `session` is a QUIC::Session to resume, offered if TLS still may. The
+    # connection starts in the session's version when `config` has it, and
+    # in the first of `config.versions` otherwise, without the session,
+    # which is of another version (RFC 9369 "TLS Resumption and NEW_TOKEN
+    # Tokens"); the tracer hears of it. With `early_data: true` the client
+    # sends 0-RTT on the session when TLS can: what streams and DATAGRAM
     # frames carry before the handshake completes goes in 0-RTT packets, to
     # the limits the session remembers (`zero_rtt_state`). An Endpoint's
     # `issuer` makes the connection IDs it issues once the handshake is
@@ -106,14 +111,28 @@ module Raiha::QUIC
     # of each path the connection has, for a stateless reset to find it.
     def self.client(config:, tls_config:, keyring:, server_name:, remote:, time:, now:, tracer: nil, keylog: nil, source_connection_id: nil,
       token: nil, session: nil, early_data: false, issuer: nil, peers: nil)
-      raise ArgumentError, "a token is a String of one byte or more" unless token.nil? || (token.is_a?(String) && !token.empty?)
+      raise ArgumentError, "token must be a QUIC::Token" unless token.nil? || token.is_a?(Token)
       raise ArgumentError, "session must be a QUIC::Session" unless session.nil? || session.is_a?(Session)
       raise ArgumentError, "early_data must be true or false" unless early_data == true || early_data == false
-      zero_rtt = early_data && !session.nil? && session.version == config.versions.fetch(0).number
-      new(role: :client, config:, now:, time:, remote:, tracer:, random: keyring.random, source_connection_id:, token:,
-        session:, issuer:, peers:) do |connection, parameters|
+      version = config.versions.find { |candidate| candidate.number == session&.version }
+      if session && version.nil?
+        tracer.session_ignored(reason: :version_mismatch, now:) if tracer
+        session = nil
+      end
+      version ||= config.versions.fetch(0)
+      if token && token.version != version.number
+        tracer.token_ignored(reason: :version_mismatch, now:) if tracer
+        token = nil
+      end
+      zero_rtt = early_data && !session.nil?
+      first = version
+      new(role: :client, config:, now:, time:, remote:, tracer:, random: keyring.random, version:, source_connection_id:, token: token&.value,
+        session:, issuer:, peers:) do |connection, parameters, attempt|
+        # An attempt after Version Negotiation is in another version than
+        # the session's, and resumes nothing.
+        resumed = session if attempt == first
         TLSBinding.client(connection:, config: tls_config, keyring:, server_name:, transport_parameters: parameters, time:, tracer:, keylog:,
-          session: session&.tls, early_data: zero_rtt)
+          session: resumed&.tls, early_data: zero_rtt && !resumed.nil?)
       end
     end
 
@@ -133,8 +152,14 @@ module Raiha::QUIC
     # packet numbers follow theirs, an ACK of them is of packets it sent,
     # and their bytes count toward the amplification limit.
     #
-    # Its tickets are bound to the QUIC version, so that a ticket of another
-    # opens on none of it (RFC 9369 "TLS Resumption and NEW_TOKEN Tokens").
+    # The client's Initials came in `original_version`, and the Endpoint
+    # chose `negotiated_version` for the connection by compatible version
+    # negotiation (RFC 9368): the server's Initials, from the first that
+    # carries CRYPTO frames, and its Handshake and 1-RTT packets go in it.
+    # Without them, both are the version of the first Initial that opens.
+    # Its tickets are bound to the version negotiated, so that a ticket of
+    # another opens on none of it (RFC 9369 "TLS Resumption and NEW_TOKEN
+    # Tokens").
     # `anti_replay` is the record of the 0-RTT taken, which a TLS Config that
     # takes 0-RTT needs, and `app_early_data_context` what of the application
     # 0-RTT is taken only if the same of (TLSBinding.server). `issuer` and
@@ -143,25 +168,32 @@ module Raiha::QUIC
     def self.server(config:, tls_config:, keyring:, time:, now:, tracer: nil, keylog: nil, client_hello: nil,
       original_destination_connection_id: nil, retry_source_connection_id: nil, address_validated: false, source_connection_id: nil,
       stateless_reset_token: nil, new_token: nil, anti_replay: nil, app_early_data_context: "".b, issuer: nil, peers: nil, tokens: nil,
-      early_acks: [])
+      early_acks: [], original_version: nil, negotiated_version: nil)
       raise ArgumentError, "app_early_data_context must be a String" unless app_early_data_context.is_a?(String)
-      new(role: :server, config:, now:, time:, remote: nil, tracer:, random: keyring.random, original_destination_connection_id:,
+      raise ArgumentError, "original_version and negotiated_version go together" if original_version.nil? != negotiated_version.nil?
+      new(role: :server, config:, now:, time:, remote: nil, tracer:, random: keyring.random, version: original_version, negotiated_version:,
+        original_destination_connection_id:,
         retry_source_connection_id:, address_validated:, source_connection_id:, stateless_reset_token:, new_token:,
-        issuer:, peers:, tokens:, early_acks:) do |connection, parameters|
+        issuer:, peers:, tokens:, early_acks:) do |connection, parameters, version|
         TLSBinding.server(connection:, config: tls_config, keyring:, transport_parameters: parameters, time:, client_hello:, tracer:, keylog:,
-          version: config.versions.fetch(0), anti_replay:, app_early_data_context:)
+          version:, anti_replay:, app_early_data_context:)
       end
     end
 
     private_class_method :new
 
-    def initialize(role:, config:, now:, time:, remote:, tracer:, random:, original_destination_connection_id: nil,
+    def initialize(role:, config:, now:, time:, remote:, tracer:, random:, version:, negotiated_version: nil, original_destination_connection_id: nil,
       retry_source_connection_id: nil, address_validated: role == :client, source_connection_id: nil, stateless_reset_token: nil, token: nil,
       new_token: nil, session: nil, issuer: nil, peers: nil, tokens: nil, early_acks: [], &start)
       @role = role
       @config = config
       @random = random
-      @version = config.versions.fetch(0)
+      # A server made without the versions takes those of the first Initial
+      # that opens (accept_first_initial).
+      @versions_given = !version.nil?
+      chosen = version || config.versions.fetch(0)
+      @negotiation = role == :client ? Negotiation.client(versions: config.versions, chosen:, random:) :
+        server_negotiation(chosen, negotiated_version || chosen)
       @created_at = now
       @time = time
       @tracer = tracer
@@ -186,7 +218,7 @@ module Raiha::QUIC
       @streams = Streams.new(role:, config:, events: @events, now:, tracer:)
       @datagrams = Datagrams.new(config:, events: @events)
       @kept = KeptPackets.new
-      @protection = PacketProtection.new(role:, version: @version) { |phase| keys_updated(phase) }
+      @protection = PacketProtection.new(role:) { |phase| keys_updated(phase) }
       @source_connection_id = source_connection_id || random.bytes(config.connection_id_length).b
       # The Destination Connection ID of the last 1-RTT packet that came on
       # the path in use, at first the one the handshake's packets came to: a
@@ -257,17 +289,13 @@ module Raiha::QUIC
       # The connection IDs the peer issued, from its transport parameters
       # on.
       @peer_ids = nil #: PeerConnectionIDs?
-      if role == :client
-        @destination_connection_id = random.bytes(INITIAL_DCID_LENGTH).b
-        @original_destination_connection_id = @destination_connection_id
-        @protection.install_initial(@destination_connection_id)
-        parameters = config.transport_parameters(initial_source_connection_id: @source_connection_id)
-        @tracer.parameters_set(owner: :local, parameters:, now:) if @tracer # steep:ignore
-        @binding = start.call(self, parameters)
-      else
-        @destination_connection_id = "".b
-      end
+      @destination_connection_id = "".b
+      start_attempt(now) if role == :client
     end
+
+    # The version the connection is in: the one it started in until a
+    # client learns the one the server chose (RFC 9368).
+    def version = @negotiation.current
 
     # Whether TLS has completed the handshake on this end.
     def handshake_complete? = @handshake_complete
@@ -572,8 +600,15 @@ module Raiha::QUIC
     # stream. What to send again is the application's.
     def zero_rtt_rejected(reason)
       return unless @zero_rtt_state == :pending
-      @zero_rtt_state = :rejected
       @recovery.on_zero_rtt_rejected(now: @now)
+      roll_back_zero_rtt(reason)
+    end
+
+    # 0-RTT went for nothing, for `reason`: the streams this client opened
+    # are gone and their IDs start over, the DATAGRAMs waiting are dropped,
+    # and Event::ZeroRttRejected says so.
+    private def roll_back_zero_rtt(reason)
+      @zero_rtt_state = :rejected
       @streams.roll_back_own_streams
       @datagrams.drop_queued
       @protection.discard(:zero_rtt)
@@ -607,6 +642,11 @@ module Raiha::QUIC
     def peer_transport_parameters(data)
       parameters = TransportParameters.decode(data, sender: @role == :client ? :server : :client)
       authenticate_connection_ids(parameters)
+      if @tracer && @role == :server
+        @tracer.version_information(server_versions: @config.versions.map(&:number), # steep:ignore
+          client_versions: parameters.version_information&.available, chosen_version: @negotiation.current.number, now: @now)
+      end
+      violation = @negotiation.check(parameters.version_information) and raise violation
       check_zero_rtt_limits(parameters)
       @peer_ids = PeerConnectionIDs.new(@destination_connection_id, stateless_reset_token: parameters.stateless_reset_token,
         limit: @config.active_connection_id_limit, preferred_address: parameters.preferred_address)
@@ -651,7 +691,7 @@ module Raiha::QUIC
         @tracer.tls_trace(Raiha::TLS::Trace::TicketIgnored.new(reason: :too_many_tickets)) if @tracer.respond_to?(:tls_trace) # steep:ignore
       end
       @events << Event::SessionTicket.new(session: Session.new(tls: tls_session, transport_parameters: parameters.remembered,
-        alpn: tls_session.alpn, version: @version.number))
+        alpn: tls_session.alpn, version: @negotiation.current.number))
     end
 
     # Recovery::Duty::_Owner
@@ -750,7 +790,7 @@ module Raiha::QUIC
     # it. So is a packet of a version not supported. A Retry or a Version
     # Negotiation packet, which fill the datagram, a client may take.
     private def parse_packet(datagram, offset, now)
-      packet = Wire::Packet.parse(datagram, offset:, dcid_length: @source_connection_id.bytesize)
+      packet = Wire::Packet.parse(datagram, offset:, dcid_length: @source_connection_id.bytesize, versions: @config.versions)
       case packet
       when Wire::Packet::Parsed then packet
       when Wire::Retry then take_retry(packet, datagram.bytesize - offset, now)
@@ -761,18 +801,27 @@ module Raiha::QUIC
       dropped(:invalid, datagram.bytesize - offset, now)
     end
 
-    # RFC 9000 "Handling Version Negotiation Packets": a client of version 1
-    # alone abandons the connection, sending nothing, on a Version
-    # Negotiation that does not list its version, before it has taken any
-    # other packet; one that echoes its connection IDs, as the server's has
-    # to (RFC 9000 "Version Negotiation Packet"). Any other is dropped. Nil,
-    # as the packet fills the datagram.
+    # RFC 9000 "Handling Version Negotiation Packets": a client takes a
+    # Version Negotiation before it has taken any other packet, one that
+    # echoes its connection IDs, as the server's has to (RFC 9000 "Version
+    # Negotiation Packet"). RFC 9368 "Version Downgrade Prevention" has it
+    # ignore one that lists the version it first started in, and any after
+    # it reacted to one. It starts a new attempt in the first of its versions
+    # the packet lists (RFC 9368 "Incompatible Version Negotiation"), or
+    # abandons the connection, sending nothing, when it lists none. Any
+    # other is dropped. Nil, as the packet fills the datagram.
     private def take_version_negotiation(packet, length, now)
-      unless @role == :client && @peer_source_connection_id.nil? && @retry_source_connection_id.nil? &&
+      unless @role == :client && @peer_source_connection_id.nil? && @retry_source_connection_id.nil? && !@negotiation.reacted &&
           packet.dcid == @source_connection_id && packet.scid == @original_destination_connection_id &&
-          !packet.versions.include?(@version.number)
+          !packet.versions.include?(@negotiation.original.number)
         return dropped(:general, length, now)
       end
+      version = @config.versions.find { |candidate| packet.versions.include?(candidate.number) }
+      if @tracer
+        @tracer.version_information(client_versions: @config.versions.map(&:number), server_versions: packet.versions, # steep:ignore
+          chosen_version: version&.number, now:)
+      end
+      return start_over_after_version_negotiation(version, now) if version
       reason = "the server takes none of the versions offered, but #{packet.versions.map { |version| format("0x%08x", version) }.join(", ")}"
       error = ConnectionError.new(code: ErrorCode::CONNECTION_REFUSED, frame_type: 0, reason:, application: false)
       @state = :closed
@@ -782,24 +831,54 @@ module Raiha::QUIC
       nil
     end
 
+    # A new attempt in `version`, in the same connection (RFC 9368
+    # "Connections and Version Negotiation"): what the first attempt sent
+    # is thrown away, 0-RTT rolled back, and TLS starts again with a new
+    # ClientHello, which negotiates ALPN again (RFC 9368 "Application-Layer
+    # Protocol Considerations"), to a new first Destination Connection ID
+    # under new keys. Neither the session nor the token goes, as they are
+    # of the first attempt's version (RFC 9369 "TLS Resumption and
+    # NEW_TOKEN Tokens"). The Source Connection ID stays, which the
+    # Endpoint finds the connection by. Nil, as the packet fills the
+    # datagram.
+    private def start_over_after_version_negotiation(version, now)
+      roll_back_zero_rtt(:version_negotiation) if @zero_rtt_state == :pending
+      @recovery.start_over(now:)
+      @path.test_ecn_again
+      @binding&.discard
+      @negotiation = @negotiation.react(version, random: @random)
+      @protection = PacketProtection.new(role: @role) { |phase| keys_updated(phase) }
+      @kept = KeptPackets.new
+      @probe_datagrams = 0
+      @probed_spaces = []
+      @token = Wire::EMPTY
+      @session = nil
+      restart_idle(now)
+      start_attempt(now)
+      nil
+    end
+
     # RFC 9000 "Retry Packet": a client takes one Retry, to its connection
     # ID, before any packet of the server has opened, with the tag of its
     # first Destination Connection ID and a Source Connection ID other than
     # that. Its Initials go from then on to that connection ID with the
     # Retry's token, under the Initial keys of it, and what they carried
     # goes again (RFC 9002 "Handling Retry"); the transport parameters of
-    # the server must name the Retry's Source Connection ID. Nil, as the
-    # Retry fills the datagram.
+    # the server must name the Retry's Source Connection ID. The Retry is of
+    # the version the attempt started in; one of another is ignored (RFC
+    # 9369 "Compatible Negotiation Requirements"). Nil, as the Retry fills
+    # the datagram.
     private def take_retry(packet, length, now)
       odcid = @original_destination_connection_id
-      unless @role == :client && @retry_source_connection_id.nil? && @peer_source_connection_id.nil? && odcid &&
+      unless @role == :client && packet.version == @negotiation.chosen && @retry_source_connection_id.nil? &&
+          @peer_source_connection_id.nil? && odcid &&
           packet.dcid == @source_connection_id && packet.scid != @destination_connection_id && packet.authentic?(odcid)
         return dropped(:general, length, now)
       end
       @retry_source_connection_id = packet.scid
       use_peer_connection_id(packet.scid, now)
       @token = packet.token
-      @protection.install_initial(packet.scid)
+      @protection.install_initial(packet.scid, versions: @negotiation.initial_versions)
       Recovery::Duty.dispatch(@recovery.on_retry(now:), to: self)
       nil
     end
@@ -864,11 +943,17 @@ module Raiha::QUIC
       if header.is_a?(Wire::LongHeader) && (id = @peer_source_connection_id) && header.scid != id
         return dropped(:connection_unknown, length, now)
       end
+      # RFC 9369 "Compatible Negotiation Requirements": a packet of a
+      # version this end does not take now is dropped.
+      unless !header.is_a?(Wire::LongHeader) || @negotiation.accepts?(header.type, header.version) || (@binding.nil? && !@versions_given)
+        return dropped(:unsupported, length, now)
+      end
       # RFC 9000 "Datagram Size": a server drops an Initial packet in a
       # datagram under 1200 bytes.
       return dropped(:invalid, length, now) if @role == :server && level == :initial && packet.datagram.bytesize < MIN_INITIAL_DATAGRAM
       first = @role == :server && @binding.nil?
-      keys = (first ? first_initial_keys(header) : @protection.read_keys(level)) or return keep(packet, level, length, from:, to:, ecn:, now:)
+      version = header.is_a?(Wire::LongHeader) ? header.version : nil
+      keys = (first ? first_initial_keys(header) : @protection.read_keys(level, version:)) or return keep(packet, level, length, from:, to:, ecn:, now:)
       unmasked = packet.unmask(keys.header_protection, largest: @recovery.largest_received(level))
       payload = (first ? unmasked.open(keys.aead) : @protection.open(level, unmasked, now:, pto: @path.rtt.pto_period))
       return dropped(:decryption_failure, length, now) unless payload
@@ -879,6 +964,7 @@ module Raiha::QUIC
       return dropped(:rejected, length, now) if moved && level == :one_rtt && unmasked.packet_number > moved && !preferred_local?(to)
       accept_first_initial(header, from, to) if first && header.is_a?(Wire::LongHeader)
       frames = Wire::Frame.parse(payload, packet_type: level, ack_delay_exponent: peer_ack_delay_exponent(level))
+      learn_version(header, frames) if @role == :client && level == :initial
       largest = @recovery.largest_received(level)
       processed = @recovery.on_packet_received(packet_type: level, packet_number: unmasked.packet_number, ecn:,
         ack_eliciting: frames.any?(&:ack_eliciting?), now:, received_at:)
@@ -937,7 +1023,11 @@ module Raiha::QUIC
     # Destination Connection ID; nil for any other packet.
     private def first_initial_keys(header)
       return nil unless header.is_a?(Wire::LongHeader) && header.type == :initial
-      Crypto::Initial.derive(dcid: header.dcid, version: @version).client
+      Crypto::Initial.derive(dcid: header.dcid, version: header.version).client
+    end
+
+    private def server_negotiation(original, negotiated)
+      Negotiation.server(versions: @config.versions, deployed: @config.deployed, original:, negotiated:, random: @random)
     end
 
     # The peer's ID this end sends with from now on: the tracer hears when
@@ -957,13 +1047,52 @@ module Raiha::QUIC
       @path.learn(local: to, remote: from)
       @destination_connection_id = header.scid
       @peer_source_connection_id = header.scid
-      @protection.install_initial(header.dcid)
+      @negotiation = server_negotiation(header.version, header.version) unless @versions_given
+      negotiation = @negotiation
+      # RFC 9369 "Compatible Negotiation Requirements": the client's Initials
+      # keep coming in its version until it learns the server's, which every
+      # CRYPTO frame of the server goes in. The Handshake keys, which TLS
+      # gives as it starts, take the labels of the server's.
+      @protection.install_initial(header.dcid, versions: negotiation.initial_versions)
+      @protection.negotiate(negotiation.current)
       @original_destination_connection_id ||= header.dcid
       parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
         original_destination_connection_id: @original_destination_connection_id, retry_source_connection_id: @retry_source_connection_id,
-        stateless_reset_token: @stateless_reset_token, preferred_address: @issued.preferred_address(@config.preferred_address))
+        stateless_reset_token: @stateless_reset_token, preferred_address: @issued.preferred_address(@config.preferred_address),
+        version_information: @negotiation.information)
       @tracer.parameters_set(owner: :local, parameters:, now: @now) if @tracer # steep:ignore
-      @binding = @start_binding.call(self, parameters)
+      @binding = @start_binding.call(self, parameters, negotiation.current)
+    end
+
+    # A client's attempt to connect in the version its negotiation is in: a
+    # first Destination Connection ID of its own, the Initial keys from it,
+    # and TLS started with the transport parameters.
+    private def start_attempt(now)
+      @destination_connection_id = @random.bytes(INITIAL_DCID_LENGTH).b
+      @original_destination_connection_id = @destination_connection_id
+      @protection.install_initial(@destination_connection_id, versions: @negotiation.initial_versions)
+      parameters = @config.transport_parameters(initial_source_connection_id: @source_connection_id,
+        version_information: @negotiation.information)
+      if @tracer
+        @tracer.version_information(client_versions: @negotiation.available, chosen_version: @negotiation.chosen.number, now:) # steep:ignore
+        @tracer.parameters_set(owner: :local, parameters:, now:) # steep:ignore
+      end
+      @binding = @start_binding.call(self, parameters, @negotiation.chosen)
+    end
+
+    # RFC 9369 "Compatible Negotiation Requirements": a client learns the
+    # version from the server's first Initial that opens in another version
+    # than the one it started in, or from one in that version with a CRYPTO
+    # frame, before it takes the frames; it sends its Initials in that
+    # version from then on, and the keys TLS gives take its labels.
+    private def learn_version(header, frames)
+      return if @negotiation.negotiated || !header.is_a?(Wire::LongHeader)
+      version = header.version
+      return if version == @negotiation.chosen && frames.none?(Wire::Frame::Crypto)
+      @negotiation = @negotiation.learn(version)
+      @protection.negotiate(version)
+      return unless @tracer && version != @negotiation.chosen
+      @tracer.version_information(client_versions: @negotiation.available, chosen_version: version.number, now: @now) # steep:ignore
     end
 
     # A client takes the Source Connection ID of the server's first Initial
@@ -993,7 +1122,7 @@ module Raiha::QUIC
       # client passes the token on for a later connection.
       when Wire::Frame::NewToken
         raise Violation.new("NEW_TOKEN from a client", frame_type: 0x07) if @role == :server
-        @events << Event::NewToken.new(token: frame.token)
+        @events << Event::NewToken.new(token: Token.new(value: frame.token, version: @negotiation.current.number))
       when Wire::Frame::Stream
         @streams.receive_stream(frame, now:)
         @early_data_streams << frame.stream_id if level == :zero_rtt
@@ -1625,7 +1754,7 @@ module Raiha::QUIC
     private def give_new_token(now)
       tokens = @tokens or return
       remote = @path.remote or return
-      @new_token = tokens.mint(remote, version: @version.number, now:)
+      @new_token = tokens.mint(remote, version: @negotiation.current.number, now:)
       @new_token_due = true
     end
 
@@ -1849,8 +1978,9 @@ module Raiha::QUIC
       case level
       when :one_rtt then Wire::ShortHeader.new(dcid: @destination_connection_id, key_phase: @protection.key_phase_bit)
       when :initial
-        Wire::LongHeader.new(type: level, version: @version, dcid: @destination_connection_id, scid: @source_connection_id, token: @token)
-      else Wire::LongHeader.new(type: level, version: @version, dcid: @destination_connection_id, scid: @source_connection_id)
+        Wire::LongHeader.new(type: level, version: @protection.version_of(level), dcid: @destination_connection_id, scid: @source_connection_id,
+          token: @token)
+      else Wire::LongHeader.new(type: level, version: @protection.version_of(level), dcid: @destination_connection_id, scid: @source_connection_id)
       end
     end
 

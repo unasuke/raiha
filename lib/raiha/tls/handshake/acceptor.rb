@@ -25,6 +25,14 @@ module Raiha::TLS
     # The ClientHello, as the bytes that came over the wire, with its info.
     # A value, not a token: making two Machines of one is the caller's bug.
     class Accepted < Data.define(:bytes, :info)
+      # The extension_data of the extension of `type` in the ClientHello,
+      # nil when it has none. A layer above reads one it defines, the QUIC
+      # transport parameters say, before it starts a Machine, without
+      # parsing the ClientHello itself.
+      def extension_data(type)
+        body = bytes.byteslice(4..) #: String
+        ClientHello.parse_body(body, registry: Extension::Registry::BUILTIN).extension(type)&.encode
+      end
     end
 
     # The start of a server's handshake, before a Config is chosen: it takes

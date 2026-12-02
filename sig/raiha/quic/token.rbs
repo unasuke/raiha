@@ -1,0 +1,11 @@
+module Raiha::QUIC
+  class Token < Data
+    attr_reader value: String
+    attr_reader version: Integer
+
+    def self.new: (value: String, version: Integer) -> instance
+                | (String value, Integer version) -> instance
+    def initialize: (value: String, version: Integer) -> void
+    def self.from_h: (Hash[Symbol, Object?] hash) -> Token
+  end
+end

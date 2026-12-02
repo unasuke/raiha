@@ -21,7 +21,7 @@ class RaihaQUICConnectionStreamViolationsTest < Minitest::Test
     first = @client.transmits(now: 0.0).first.payload
     server.receive(first, from: CLIENT, now: 0.0)
     reply = server.transmits(now: 0.0)
-    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8).header.scid
+    @server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
     reply.each { @client.receive(_1.payload, from: SERVER, now: 0.0) }
     handshake(@client, server)
     server.each_event { nil }
@@ -31,7 +31,7 @@ class RaihaQUICConnectionStreamViolationsTest < Minitest::Test
 
   # The client's 1-RTT packet of `payload`, given to `server`.
   def send_payload(server, payload)
-    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, packet_number: @number += 1), from: CLIENT, now: 0.1)
+    server.receive(client_one_rtt(@keylog, dcid: @server_id, payload:, version: server.version, packet_number: @number += 1), from: CLIENT, now: 0.1)
   end
 
   def send_frames(server, *frames) = send_payload(server, Frame.encode(frames, ack_delay_exponent: 3))

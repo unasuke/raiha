@@ -31,6 +31,20 @@ class RaihaTLSAcceptorTest < Minitest::Test
     assert_empty outputs(acceptor)
   end
 
+  # The extension_data of one extension, as a layer above reads one of its
+  # own: one this layer does not know comes as it was, one it knows as it
+  # encodes, and one the ClientHello lacks as nil.
+  def test_extension_data
+    hello = TLS::Handshake.parse(client_hello(alpn: %w[h3]), registry: Extension::Registry::BUILTIN)
+    bytes = hello.with(extensions: [*hello.extensions, Extension::Opaque.new(type: 0x39, data: "\x01\x02".b)]).encode
+    acceptor = Acceptor.new
+    acceptor.receive(bytes, epoch: :initial, now: NOW)
+    accepted = acceptor.accepted
+    assert_equal_bin "\x01\x02".b, accepted.extension_data(0x39)
+    assert_equal_bin Extension::Alpn.new(protocol_name_list: %w[h3]).encode, accepted.extension_data(Extension::Alpn::TYPE)
+    assert_nil accepted.extension_data(0x3a)
+  end
+
   def test_a_client_hello_split_anywhere
     bytes = client_hello
     acceptor = Acceptor.new

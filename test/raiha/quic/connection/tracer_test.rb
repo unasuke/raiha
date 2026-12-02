@@ -36,10 +36,11 @@ class RaihaQUICConnectionTracerTest < Minitest::Test
   def test_packets_sent_and_received
     client_tracer = RecordingTracer.new
     server_tracer = RecordingTracer.new
-    handshake(client_connection(tracer: client_tracer), server_connection(tracer: server_tracer))
+    client = client_connection(tracer: client_tracer)
+    handshake(client, server_connection(tracer: server_tracer))
     sent = client_tracer.of(:packet_sent)
     first = sent.first
-    assert_equal QUIC::Tracer::PacketHeader.new(packet_type: :initial, packet_number: 0, version: QUIC::Version::V1.number,
+    assert_equal QUIC::Tracer::PacketHeader.new(packet_type: :initial, packet_number: 0, version: client.version.number,
       dcid: first[:header].dcid, scid: first[:header].scid, key_phase: nil), first[:header]
     assert_equal QUIC::Connection::MIN_INITIAL_DATAGRAM, first[:raw_length]
     assert first[:frames].grep(QUIC::Wire::Frame::Crypto).any?
@@ -98,8 +99,8 @@ class RaihaQUICConnectionTracerTest < Minitest::Test
   def test_no_keys_yet
     tracer = RecordingTracer.new
     client = client_connection(tracer:)
-    scid = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header.scid
-    keys = QUIC::Crypto::Keys.derive(suite: TLS::CipherSuite::TLS_AES_128_GCM_SHA256, secret: "s".b * 32, version: QUIC::Version::V1)
+    scid = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
+    keys = QUIC::Crypto::Keys.derive(suite: TLS::CipherSuite::TLS_AES_128_GCM_SHA256, secret: "s".b * 32, version: client.version)
     packet = QUIC::Wire::Packet.seal(QUIC::Wire::ShortHeader.new(dcid: scid), packet_number: 0, packet_number_length: 2,
       payload: "\x01".b * 30, keys:)
     (QUIC::KeptPackets::PACKETS + 1).times { client.receive(packet, from: SERVER, now: 0.0) }

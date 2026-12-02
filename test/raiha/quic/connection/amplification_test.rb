@@ -95,8 +95,8 @@ class RaihaQUICConnectionAmplificationTest < Minitest::Test
   # The client's Initial packet resealed with less padding, in a datagram
   # of its own under 1200 bytes.
   def shorten(datagram)
-    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8)
-    keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: QUIC::Version::V1).client
+    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    keys = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: packet.header.version).client
     unmasked = packet.unmask(keys.header_protection, largest: nil)
     frames = QUIC::Wire::Frame.parse(unmasked.open(keys.aead), packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto)
     payload = QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3)

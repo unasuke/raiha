@@ -318,7 +318,7 @@ module Raiha::Runtime
 
     def tickets: () -> Array[Raiha::QUIC::Session]
 
-    def tokens: () -> Array[String]
+    def tokens: () -> Array[Raiha::QUIC::Token]
 
     def attach: (_Protocol protocol, ?close_code: Integer) -> void
 
@@ -426,7 +426,7 @@ module Raiha::Runtime
 
     def self.connect: [T] (String host, Integer port, config: Raiha::QUIC::Config, tls_config: Raiha::TLS::Config,
                            keyring: Raiha::TLS::Keyring, ?server_name: String, ?connect_timeout: Float | Integer,
-                           ?qlog_dir: String?, ?session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil, ?token: String?,
+                           ?qlog_dir: String?, ?session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil, ?token: Raiha::QUIC::Token?,
                            ?early_data: bool)
                          { (Session session) -> T } -> T
 
@@ -434,7 +434,7 @@ module Raiha::Runtime
                      ?connect_timeout: Float | Integer, ?qlog_dir: String?) -> void
 
     def connect: [T] (String host, Integer port, ?server_name: String, ?session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil,
-                      ?token: String?,
+                      ?token: Raiha::QUIC::Token?,
                       ?early_data: bool) { (Session session) -> T } -> T
 
     def route: (Raiha::QUIC::Route::t route, Float now) -> nil
@@ -450,7 +450,7 @@ module Raiha::Runtime
     private def resolve: (String host, Integer port) -> Array[UDP::address]
 
     private def attempt: (UDP::address address, String server_name, session: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil,
-                          token: String?,
+                          token: Raiha::QUIC::Token?,
                           early_data: bool) -> [Driver, Session]
   end
 end
@@ -546,17 +546,17 @@ module Raiha::Runtime
 
     @tracer: Raiha::QUIC::Qlog::Tracer?
     @tickets: Array[Raiha::QUIC::Session]
-    @tokens: Array[String]
+    @tokens: Array[Raiha::QUIC::Token]
 
     def initialize: (Raiha::QUIC::Qlog::Tracer? tracer) -> void
 
     def tickets: () -> Array[Raiha::QUIC::Session]
 
-    def tokens: () -> Array[String]
+    def tokens: () -> Array[Raiha::QUIC::Token]
 
     def ticket: (Raiha::QUIC::Session session) -> void
 
-    def token: (String token) -> void
+    def token: (Raiha::QUIC::Token token) -> void
   end
 end
 

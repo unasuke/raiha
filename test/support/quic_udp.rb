@@ -151,14 +151,14 @@ module QUICUDP
     true
   end
 
-  # A client connection with `alpn` to the server at `port`, on a socket
-  # of its own, for the block, with `options` of Connection.client
-  # (session:, early_data:). The connection closes after.
-  def client(port, alpn:, **options)
+  # A client connection of `config` with `alpn` to the server at `port`,
+  # on a socket of its own, for the block, with `options` of
+  # Connection.client (session:, early_data:). The connection closes after.
+  def client(port, alpn:, config: QUIC::Config.new, **options)
     tls_config = TLSPair.client_config(profile: TLS::Profile::QUIC, alpn:, registry: REGISTRY)
     socket = UDPSocket.new
     socket.bind("127.0.0.1", 0)
-    connection = QUIC::Connection.client(config: QUIC::Config.new, tls_config:, keyring: TLS::Keyring.client(config: tls_config),
+    connection = QUIC::Connection.client(config:, tls_config:, keyring: TLS::Keyring.client(config: tls_config),
       server_name: "localhost", remote: ["127.0.0.1", port], time: Time.now, now: mono, **options)
     yield socket, connection
   ensure

@@ -47,7 +47,7 @@ class RaihaQUICWirePacketFuzzTest < Minitest::Test
     offset = 0
     opened = 0
     while offset < datagram.bytesize
-      case packet = Wire::Packet.parse(datagram, offset:, dcid_length:)
+      case packet = Wire::Packet.parse(datagram, offset:, dcid_length:, versions: Raiha::QUIC::Version::SUPPORTED)
       in Wire::Packet::Parsed
         keys = packet.header.is_a?(Wire::LongHeader) ? INITIAL.client : SHORT
         packet.unmask(keys.header_protection, largest: nil).open(keys.aead)

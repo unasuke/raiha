@@ -111,13 +111,15 @@ module RaihaInterop
 
     # For chacha20, the runner reads the first cipher suite of the
     # ClientHello as Wireshark gives it, which a GREASE value would be: the
-    # ClientHello goes without GREASE then.
+    # ClientHello goes without GREASE then. For v2, it starts in version 1
+    # and offers version 2, for the server to switch it to.
     private def connect(server_name, remote, session:, early_data:)
       chacha20 = @testcase == "chacha20"
       cipher_suites = chacha20 ? %i[TLS_CHACHA20_POLY1305_SHA256] : TLS::Config::DEFAULT_CIPHER_SUITES
       tls_config = TLS::Config.client(profile: TLS::Profile::QUIC, alpn:, registry: REGISTRY, cipher_suites:, grease: !chacha20,
         trust_anchors: certificates_der(File.join(certs_dir, "ca.pem")))
-      QUIC::Connection.client(config: quic_config, tls_config:, keyring: TLS::Keyring.client(config: tls_config), server_name:,
+      config = @testcase == "v2" ? quic_config(versions: [QUIC::Version::V1, QUIC::Version::V2]) : quic_config
+      QUIC::Connection.client(config:, tls_config:, keyring: TLS::Keyring.client(config: tls_config), server_name:,
         remote:, time: Time.now, now: mono, tracer: qlog(:client), keylog:, session:, early_data:, issuer: ISSUER)
     end
 

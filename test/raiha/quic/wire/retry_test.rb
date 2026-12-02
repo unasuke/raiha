@@ -22,7 +22,7 @@ class RaihaQUICWireRetryTest < Minitest::Test
   end
 
   def test_parse_rfc9001_retry
-    parsed = Wire::Packet.parse(V::Retry::PACKET, dcid_length: 8)
+    parsed = Wire::Packet.parse(V::Retry::PACKET, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     assert_equal retry_packet.with(tag: V::Retry::PACKET.byteslice(-16, 16)), parsed
     assert parsed.authentic?(V::Keys::DCID)
     refute parsed.authentic?(V::Keys::DCID.succ)
@@ -32,10 +32,10 @@ class RaihaQUICWireRetryTest < Minitest::Test
   # they are.
   def test_the_tag_covers_every_byte
     other_bits = retry_packet.with(unused: 0).seal(V::Keys::DCID)
-    assert Wire::Packet.parse(other_bits, dcid_length: 8).authentic?(V::Keys::DCID)
+    assert Wire::Packet.parse(other_bits, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).authentic?(V::Keys::DCID)
     (0...V::Retry::PACKET.bytesize).each do |index|
       changed = V::Retry::PACKET.dup.tap { |bytes| bytes.setbyte(index, bytes.getbyte(index) ^ 0x01) }
-      parsed = Wire::Packet.parse(changed, dcid_length: 8)
+      parsed = Wire::Packet.parse(changed, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
       refute parsed.is_a?(Wire::Retry) && parsed.authentic?(V::Keys::DCID), "byte #{index}"
     rescue Wire::Malformed
       # Some changes no longer make a Retry: a connection ID length past 20.
@@ -48,14 +48,26 @@ class RaihaQUICWireRetryTest < Minitest::Test
 
   def test_parse_rejects
     header = V::Retry::PACKET.byteslice(0, 15)
-    assert_raises(Wire::Malformed) { Wire::Packet.parse(header + "t".b * 16, dcid_length: 8) }
-    assert_raises(Wire::Malformed) { Wire::Packet.parse(header + "t".b * 10, dcid_length: 8) }
-    assert_equal "t".b, Wire::Packet.parse(header + "t".b * 17, dcid_length: 8).token
+    assert_raises(Wire::Malformed) { Wire::Packet.parse(header + "t".b * 16, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED) }
+    assert_raises(Wire::Malformed) { Wire::Packet.parse(header + "t".b * 10, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED) }
+    assert_equal "t".b, Wire::Packet.parse(header + "t".b * 17, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).token
   end
 
   def test_misuse
     assert_raises(ArgumentError) { retry_packet.with(token: "".b) }
     assert_raises(ArgumentError) { retry_packet.with(scid: "s".b * 21) }
     assert_raises(ArgumentError) { retry_packet.with(unused: 0x10) }
+  end
+
+  # RFC 9369 appendix A.4: the Retry of version 2, its tag under the key and
+  # nonce of version 2.
+  def test_rfc9369_retry
+    v2 = Raiha::QUIC::Version::V2
+    packet = Wire::Retry.new(version: v2, dcid: "".b, scid: V::Retry::SOURCE_CONNECTION_ID, token: V::Retry::TOKEN)
+    assert_equal_bin V::V2::Retry::PACKET, packet.seal(V::Keys::DCID)
+    parsed = Wire::Packet.parse(V::V2::Retry::PACKET, dcid_length: 8, versions: [v2])
+    assert_equal v2, parsed.version
+    assert parsed.authentic?(V::Keys::DCID)
+    refute_equal V::V2::Retry::PACKET, retry_packet.seal(V::Keys::DCID)
   end
 end

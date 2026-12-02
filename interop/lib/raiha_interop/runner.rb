@@ -18,13 +18,15 @@ module RaihaInterop
   # goodput and crosstraffic measurements are a transfer, keyupdate is one
   # to the server, longrtt is a handshake, and handshakeloss and
   # handshakecorruption are multiconnect, a connection for each request.
-  # ecn goes as a handshake does, its packets marked ECT(0) as any are.
+  # ecn goes as a handshake does, its packets marked ECT(0) as any are, and
+  # so does v2, where the client starts in version 1 and the server
+  # switches it to version 2.
   module Runner
     CLIENT_TESTCASES = %w[
-      handshake transfer retry chacha20 keyupdate versionnegotiation resumption zerortt http3 multiconnect ecn
+      handshake transfer retry chacha20 keyupdate versionnegotiation resumption zerortt http3 multiconnect ecn v2
     ].freeze
     SERVER_TESTCASES = %w[
-      handshake transfer retry chacha20 versionnegotiation resumption zerortt http3 multiconnect ecn connectionmigration
+      handshake transfer retry chacha20 versionnegotiation resumption zerortt http3 multiconnect ecn connectionmigration v2
     ].freeze
     # What quic-interop-runner takes for a testcase not implemented.
     NOT_IMPLEMENTED = 127

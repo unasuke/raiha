@@ -24,6 +24,8 @@ module Raiha::QUIC
     attr_reader disable_active_migration: bool
     attr_reader max_datagram_frame_size: Integer?
     attr_reader versions: Array[Version]
+    attr_reader offered_versions: Array[Version]?
+    attr_reader deployed_versions: Array[Version]?
     attr_reader connection_id_length: Integer
     attr_reader initial_max_datagram_size: Integer
     attr_reader enable_pmtud: bool
@@ -49,7 +51,8 @@ module Raiha::QUIC
                    ?initial_max_streams_bidi: Integer, ?initial_max_streams_uni: Integer,
                    ?max_ack_delay: Float, ?ack_delay_exponent: Integer, ?active_connection_id_limit: Integer,
                    ?disable_active_migration: bool, ?max_datagram_frame_size: Integer?,
-                   ?versions: Array[Version], ?connection_id_length: Integer, ?initial_max_datagram_size: Integer, ?enable_pmtud: bool,
+                   ?versions: Array[Version], ?offered_versions: Array[Version]?,
+                   ?deployed_versions: Array[Version]?, ?connection_id_length: Integer, ?initial_max_datagram_size: Integer, ?enable_pmtud: bool,
                    ?max_stream_receive_window: Integer, ?max_receive_window: Integer, ?max_send_buffer: Integer,
                    ?congestion_control: Symbol | Congestion::_Algorithm, ?initial_window: Congestion::_InitialWindow,
                    ?startup: Congestion::_Startup?, ?pacing_granularity: Float, ?max_transmit_size: Integer?,
@@ -62,7 +65,8 @@ module Raiha::QUIC
                      ?initial_max_streams_bidi: Integer, ?initial_max_streams_uni: Integer,
                      ?max_ack_delay: Float, ?ack_delay_exponent: Integer, ?active_connection_id_limit: Integer,
                      ?disable_active_migration: bool, ?max_datagram_frame_size: Integer?,
-                     ?versions: Array[Version], ?connection_id_length: Integer, ?initial_max_datagram_size: Integer, ?enable_pmtud: bool,
+                     ?versions: Array[Version], ?offered_versions: Array[Version]?,
+                     ?deployed_versions: Array[Version]?, ?connection_id_length: Integer, ?initial_max_datagram_size: Integer, ?enable_pmtud: bool,
                      ?max_stream_receive_window: Integer, ?max_receive_window: Integer, ?max_send_buffer: Integer,
                      ?congestion_control: Symbol | Congestion::_Algorithm, ?initial_window: Congestion::_InitialWindow,
                      ?startup: Congestion::_Startup?, ?pacing_granularity: Float, ?max_transmit_size: Integer?,
@@ -70,11 +74,16 @@ module Raiha::QUIC
                      ?preferred_address: Hash[address_family, address]?, ?address_families: Array[address_family],
                    ?ecn_address_families: Array[address_family]) -> void
     def masked_members: () -> Array[Symbol]
+    def offered: () -> Array[Version]
+    def deployed: () -> Array[Version]
+
+    private def check_subset: (Symbol name, Array[Version] subset, Symbol of, Array[Version] superset) -> void
 
     private def check_preferred_address: (Hash[address_family, address] preferred_address, Integer connection_id_length) -> void
 
     def transport_parameters: (initial_source_connection_id: String, ?original_destination_connection_id: String?,
                                ?retry_source_connection_id: String?, ?stateless_reset_token: String?,
-                               ?preferred_address: TransportParameters::PreferredAddress?) -> TransportParameters
+                               ?preferred_address: TransportParameters::PreferredAddress?,
+                               ?version_information: TransportParameters::VersionInformation?) -> TransportParameters
   end
 end

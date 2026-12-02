@@ -47,7 +47,7 @@ module Raiha::QUIC
     end
 
     @config: Config
-    @version: Version
+    @negotiation: Negotiation
     @created_at: Float
     @time: Time
     @tracer: _Tracer?
@@ -103,7 +103,8 @@ module Raiha::QUIC
     @probe_datagrams: Integer
     @probed_spaces: Array[space]
     @sent_again_at_once: Integer
-    @start_binding: ^(Connection, TransportParameters) -> TLSBinding
+    @start_binding: ^(Connection, TransportParameters, Version) -> TLSBinding
+    @versions_given: bool
     @binding: TLSBinding?
 
     attr_reader role: :client | :server
@@ -111,20 +112,22 @@ module Raiha::QUIC
 
     def self.client: (config: Config, tls_config: ::Raiha::TLS::Config, keyring: ::Raiha::TLS::Keyring, server_name: String,
                       remote: address, time: Time, now: Float, ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?,
-                      ?source_connection_id: String?, ?token: String?, ?session: Session?, ?early_data: bool, ?issuer: _Issuer?, ?peers: _Peers?) -> Connection
+                      ?source_connection_id: String?, ?token: Token?, ?session: Session?, ?early_data: bool, ?issuer: _Issuer?, ?peers: _Peers?) -> Connection
     def self.server: (config: Config, tls_config: ::Raiha::TLS::Config, keyring: ::Raiha::TLS::Keyring, time: Time, now: Float,
                       ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?, ?client_hello: ::Raiha::TLS::Handshake::Accepted?,
                       ?original_destination_connection_id: String?, ?retry_source_connection_id: String?, ?address_validated: bool,
                       ?source_connection_id: String?, ?stateless_reset_token: String?, ?new_token: String?,
                       ?anti_replay: ::Raiha::TLS::AntiReplay::_AntiReplay?, ?app_early_data_context: String, ?issuer: _Issuer?, ?peers: _Peers?, ?tokens: _Tokens?,
-                      ?early_acks: Array[EarlyAck]) -> Connection
+                      ?early_acks: Array[EarlyAck], ?original_version: Version?, ?negotiated_version: Version?) -> Connection
 
     def initialize: (role: :client | :server, config: Config, now: Float, time: Time, remote: address?, tracer: _Tracer?,
-                     random: ::Raiha::TLS::Keyring::_Random, ?original_destination_connection_id: String?,
+                     random: ::Raiha::TLS::Keyring::_Random, version: Version?, ?negotiated_version: Version?,
+                     ?original_destination_connection_id: String?,
                      ?retry_source_connection_id: String?, ?address_validated: bool, ?source_connection_id: String?,
                      ?stateless_reset_token: String?, ?token: String?,
                      ?new_token: String?, ?session: Session?, ?issuer: _Issuer?, ?peers: _Peers?, ?tokens: _Tokens?,
-                     ?early_acks: Array[EarlyAck]) { (Connection, TransportParameters) -> TLSBinding } -> void
+                     ?early_acks: Array[EarlyAck]) { (Connection, TransportParameters, Version) -> TLSBinding } -> void
+    def version: () -> Version
     def zero_rtt_state: () -> (:disabled | :pending | :accepted | :rejected)
     def stream_early_data?: (Integer stream_id) -> bool
     def acknowledge_zero_rtt_rejection: () -> nil
@@ -174,6 +177,11 @@ module Raiha::QUIC
     private def open_kept: (Float now) -> void
     private def authenticate_connection_ids: (TransportParameters parameters) -> void
     private def first_initial_keys: (Wire::header header) -> Crypto::Keys?
+    private def learn_version: (Wire::header header, Array[Wire::Frame::t] frames) -> void
+    private def start_attempt: (Float now) -> void
+    private def start_over_after_version_negotiation: (Version version, Float now) -> nil
+    private def roll_back_zero_rtt: (Symbol reason) -> void
+    private def server_negotiation: (Version original, Version negotiated) -> Negotiation
     private def accept_first_initial: (Wire::LongHeader header, address from, address? to) -> void
     private def adopt_peer_connection_id: (Wire::LongHeader header, Float now) -> void
     private def use_peer_connection_id: (String connection_id, Float now) -> void

@@ -31,9 +31,9 @@ class RaihaQUICConnectionStreamLimitsTest < Minitest::Test
 
   # The frames of the client's 1-RTT packets now, which go nowhere.
   def client_frames(client, now:)
-    keys = one_rtt_keys(@keylog, "CLIENT_TRAFFIC_SECRET_0")
+    keys = one_rtt_keys(@keylog, "CLIENT_TRAFFIC_SECRET_0", version: client.version)
     client.transmits(now:).flat_map do |transmit|
-      unmasked = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8).unmask(keys.header_protection, largest: nil)
+      unmasked = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
       QUIC::Wire::Frame.parse(unmasked.open(keys.aead).to_s, packet_type: :one_rtt, ack_delay_exponent: 3)
     end
   end

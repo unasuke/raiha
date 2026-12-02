@@ -121,14 +121,14 @@ module Raiha::QUIC
 
       # Starts reading the ClientHello, from the datagrams kept so far.
       # `time` is the wall clock; short header packets have connection IDs
-      # of `dcid_length` bytes.
-      def admit(time:, dcid_length:, now:)
+      # of `dcid_length` bytes, and long header ones are read in `versions`.
+      def admit(time:, dcid_length:, versions:, now:)
         @acceptor = Raiha::TLS::Handshake::Acceptor.new
         keys = Crypto::Initial.derive(dcid: @destination_connection_id, version: @version)
         @keys = keys.client
         @server_keys = keys.server
         @space = Recovery::PacketNumberSpace.new(:initial)
-        @datagrams.each { |datagram, _, _, ecn| read(datagram, time:, dcid_length:, ecn:, now:) }
+        @datagrams.each { |datagram, _, _, ecn| read(datagram, time:, dcid_length:, versions:, ecn:, now:) }
       end
 
       # The server's connection ID is `connection_id` from now on, which the
@@ -175,17 +175,18 @@ module Raiha::QUIC
       # connection, which reads them all again, is to judge them. The
       # packets are those to the client's first connection ID, or to the
       # server's, once an ACK has gone.
-      def read(datagram, time:, dcid_length:, ecn:, now:)
+      def read(datagram, time:, dcid_length:, versions:, ecn:, now:)
         acceptor = @acceptor or return
         keys = @keys or return
         space = @space or return
         return if acceptor.accepted
         offset = 0
         while offset < datagram.bytesize && !failed?
-          packet = parse(datagram, offset, dcid_length) or break
+          packet = parse(datagram, offset, dcid_length, versions) or break
           offset = packet.end_offset
-          next unless packet.header.type == :initial
-          next unless packet.header.dcid == @destination_connection_id || packet.header.dcid == @server_connection_id
+          header = packet.header
+          next unless header.is_a?(Wire::LongHeader) && header.type == :initial && header.version == @version
+          next unless header.dcid == @destination_connection_id || header.dcid == @server_connection_id
           unmasked = packet.unmask(keys.header_protection, largest: @largest)
           payload = unmasked.open(keys.aead) or next
           @largest = unmasked.packet_number if @largest.nil? || unmasked.packet_number > @largest # steep:ignore
@@ -231,6 +232,27 @@ module Raiha::QUIC
       # The ClientHello once whole, nil before.
       def accepted = @acceptor&.accepted
 
+      # The version for the connection, by compatible version negotiation
+      # (RFC 9368 "Compatible Version Negotiation"), from the version
+      # information of the client's transport parameters: the first of
+      # `config.versions` fully deployed that the client offered and that is
+      # the offer's version or compatible with it. The offer's version when
+      # none is, or the client's Chosen Version is not the offer's, or its
+      # transport parameters do not read, which the connection closes on.
+      def negotiate(config)
+        data = accepted&.extension_data(TransportParameters::Extension::TYPE) or return @version
+        information = begin
+          TransportParameters.decode(data, sender: :client).version_information
+        rescue Wire::Malformed
+          nil
+        end
+        return @version unless information && information.chosen == @version.number
+        config.versions.find do |version|
+          config.deployed.include?(version) && information.available.include?(version.number) &&
+            (version == @version || @version.compatible_with?(version))
+        end || @version
+      end
+
       # The ClientHello, the first time it is whole and asked for.
       def take_client_hello
         return nil if @offered
@@ -242,8 +264,8 @@ module Raiha::QUIC
       # The packet at `offset` in `datagram`; nil when there is none, or its
       # header does not read, which ends the datagram as anyone could have
       # sent it.
-      private def parse(datagram, offset, dcid_length)
-        packet = Wire::Packet.parse(datagram, offset:, dcid_length:)
+      private def parse(datagram, offset, dcid_length, versions)
+        packet = Wire::Packet.parse(datagram, offset:, dcid_length:, versions:)
         packet if packet.is_a?(Wire::Packet::Parsed)
       rescue Wire::Malformed
         nil
@@ -358,7 +380,7 @@ module Raiha::QUIC
     # the peer sends raises. A datagram another worker handed on is
     # `forwarded`, and is not handed on again.
     def receive(datagram, from:, to: nil, ecn: :not_ect, now:, forwarded: false)
-      packet = Wire::Packet.parse(datagram, dcid_length: @config.connection_id_length)
+      packet = Wire::Packet.parse(datagram, dcid_length: @config.connection_id_length, versions: @config.versions)
       case packet
       when Wire::Packet::Parsed then route(packet.header, datagram, from:, to:, ecn:, now:, forwarded:)
       when Wire::UnsupportedVersion
@@ -413,7 +435,7 @@ module Raiha::QUIC
     def admit(handle, now:)
       pending!(handle)
       raise Error::StateError, "the offer is admitted already" if handle.admitted?
-      handle.admit(time: wall_clock(now), dcid_length: @config.connection_id_length, now:)
+      handle.admit(time: wall_clock(now), dcid_length: @config.connection_id_length, versions: @config.versions, now:)
       acknowledge(handle, now)
       client_hello(handle)
     end
@@ -424,20 +446,23 @@ module Raiha::QUIC
     # is found from now on by its own connection ID, which the Endpoint
     # chooses and gives the stateless reset token of, and by the one the
     # client chose. It sends the client a token of NEW_TOKEN for its later
-    # connections, once it confirms the handshake. `anti_replay` and
+    # connections, once it confirms the handshake. Its version is the one
+    # the offer negotiates (Handle#negotiate), which the token belongs to
+    # (RFC 9369 "TLS Resumption and NEW_TOKEN Tokens"). `anti_replay` and
     # `app_early_data_context` go to Connection.server, for 0-RTT.
     def accept(handle, tls_config:, keyring:, now:, tracer: nil, keylog: nil, anti_replay: nil, app_early_data_context: "".b)
       pending!(handle)
       accepted = handle.accepted or raise Error::StateError, "the ClientHello of the offer is not whole yet"
       scid = handle.server_connection_id || new_connection_id
       token = StatelessReset.token(key: @stateless_reset_key, connection_id: scid) unless scid.empty?
-      new_token = NewToken.mint(key: @new_token_key, address: handle.remote, version: handle.version.number, time: wall_clock(now),
+      negotiated = handle.negotiate(@config)
+      new_token = NewToken.mint(key: @new_token_key, address: handle.remote, version: negotiated.number, time: wall_clock(now),
         random: @random)
       connection = Connection.server(config: @config, tls_config:, keyring:, time: wall_clock(now), now:, tracer:, keylog:,
         client_hello: accepted, original_destination_connection_id: handle.original_destination_connection_id,
         retry_source_connection_id: handle.retry_source_connection_id, address_validated: handle.address_validated,
         source_connection_id: scid, stateless_reset_token: token, new_token:, anti_replay:, app_early_data_context:, issuer: @issuer,
-        peers: @peers, tokens: @tokens, early_acks: handle.early_acks)
+        peers: @peers, tokens: @tokens, early_acks: handle.early_acks, original_version: handle.version, negotiated_version: negotiated)
       forget(handle)
       add(connection, [scid, handle.destination_connection_id], handle.remote)
       handle.datagrams.each { |datagram, from, to, ecn| connection.receive(datagram, from:, to:, ecn:, now:) }
@@ -474,7 +499,7 @@ module Raiha::QUIC
       raise Error::Usage, "an offer after a Retry cannot be retried" if handle.retry_source_connection_id
       raise Error::Usage, "an admitted offer cannot be retried" if handle.admitted?
       token = RetryToken.mint(key: @retry_token_key, original_destination_connection_id: handle.original_destination_connection_id,
-        address: handle.remote, time: wall_clock(now))
+        version: handle.version.number, address: handle.remote, time: wall_clock(now))
       packet = Wire::Retry.new(version: handle.version, dcid: handle.source_connection_id, scid: new_connection_id, token:)
       @transmits << transmit(packet.seal(handle.destination_connection_id), handle.remote, handle.local)
       forget(handle)
@@ -516,7 +541,7 @@ module Raiha::QUIC
           return dropped
         end
         return nil unless handle.admitted?
-        handle.read(datagram, time: wall_clock(now), dcid_length: @config.connection_id_length, ecn:, now:)
+        handle.read(datagram, time: wall_clock(now), dcid_length: @config.connection_id_length, versions: @config.versions, ecn:, now:)
         acknowledge(handle, now)
         return client_hello(handle)
       end
@@ -549,12 +574,17 @@ module Raiha::QUIC
       odcid = header.dcid
       retry_scid = nil #: String?
       unless header.token.empty? || header.token.getbyte(0) != RetryToken::KIND
-        odcid = RetryToken.verify(header.token, key: @retry_token_key, address: from, time: wall_clock(now))
-        unless odcid
+        verified = RetryToken.verify(header.token, key: @retry_token_key, address: from, time: wall_clock(now))
+        unless verified
           error = ConnectionError.new(code: ErrorCode::INVALID_TOKEN, frame_type: 0, reason: "", application: false)
           packet = close_packet(header.version, client_dcid: header.dcid, client_scid: header.scid, error:)
           return Route::Respond.new(transmit: transmit(packet, from, to))
         end
+        # RFC 9369 "Compatible Negotiation Requirements": a client changes
+        # no version after a Retry, and a token of another version's is
+        # dropped.
+        return Route::Drop.new(reason: :version_mismatch) if verified.version != header.version.number
+        odcid = verified.original_destination_connection_id
         retry_scid = header.dcid
       end
       return Route::Drop.new(reason: :short_connection_id) if retry_scid.nil? && header.dcid.bytesize < Connection::INITIAL_DCID_LENGTH
@@ -712,10 +742,12 @@ module Raiha::QUIC
 
     # RFC 9000 "Version Negotiation": a packet of a version not supported,
     # in a datagram large enough to start a connection, is answered with
-    # the versions that are.
+    # the versions offered, and a reserved one (RFC 9368 "Incompatible
+    # Version Negotiation").
     private def negotiate(packet, datagram, from, to)
       return Route::Drop.new(reason: :too_short) if datagram.bytesize < Connection::MIN_INITIAL_DATAGRAM
-      Route::Respond.new(transmit: transmit(packet.negotiation(@config.versions.map(&:number)).encode, from, to))
+      versions = [*@config.offered.map(&:number), Version.reserved(@random)]
+      Route::Respond.new(transmit: transmit(packet.negotiation(versions).encode, from, to))
     end
 
     # RFC 9000 "Stateless Reset": a short header packet of no connection is

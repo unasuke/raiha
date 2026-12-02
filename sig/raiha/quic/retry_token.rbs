@@ -3,10 +3,19 @@ module Raiha::QUIC
     KIND: Integer
     LIFETIME: Integer
     EXPIRY_LENGTH: Integer
+    VERSION_LENGTH: Integer
     OVERHEAD: Integer
 
-    def self.mint: (key: String, original_destination_connection_id: String, address: address, time: Time) -> String
-    def self.verify: (String token, key: String, address: address, time: Time) -> String?
+    class Verified < Data
+      attr_reader original_destination_connection_id: String
+      attr_reader version: Integer
+
+      def self.new: (original_destination_connection_id: String, version: Integer) -> instance
+                  | (String original_destination_connection_id, Integer version) -> instance
+    end
+
+    def self.mint: (key: String, original_destination_connection_id: String, version: Integer, address: address, time: Time) -> String
+    def self.verify: (String token, key: String, address: address, time: Time) -> Verified?
     private def self.bound: (address address) -> String
   end
 end

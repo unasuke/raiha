@@ -4,7 +4,9 @@ module Raiha::QUIC
 
     LONG_PACKET_TYPES: Array[packet_type]
     V1: Version
+    V2: Version
     SUPPORTED: Array[Version]
+    COMPATIBLE: Set[[Integer, Integer]]
 
     attr_reader number: Integer
     attr_reader initial_salt: String
@@ -18,9 +20,11 @@ module Raiha::QUIC
                 | (Integer number, String initial_salt, String label_prefix, Hash[packet_type, Integer] packet_types,
                    String retry_key, String retry_nonce) -> instance
     def self.find: (Integer number) -> Version?
+    def self.reserved: (Crypto::_Random random) -> Integer
 
     def label: (String name) -> String
     def type_bits: (packet_type type) -> Integer
     def packet_type: (Integer bits) -> packet_type
+    def compatible_with?: (Version other) -> bool
   end
 end

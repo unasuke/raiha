@@ -1,10 +1,16 @@
 require "test_helper"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # RFC 9000 "Address Validation Using Retry Packets", as a client takes a
 # Retry from a server's Endpoint.
 class RaihaQUICConnectionRetryTest < Minitest::Test
   include QUICPair
+
+  # The version a client of the default Config starts in, and the other
+  # version supported.
+  STARTING = QUIC::Config.new.versions.first
+  OTHER = QUIC::Version::SUPPORTED.find { _1 != STARTING }
 
   def endpoint = QUIC::Endpoint.server(config: QUIC::Config.new, random: Random.new(3), time: NOW, now: 0.0)
 
@@ -42,7 +48,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
       client.handle_timeout(now:)
       sent = client.transmits(now:)
     end
-    [QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8).header, now]
+    [QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header, now]
   end
 
   def test_a_handshake_after_a_retry
@@ -57,8 +63,8 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   # with its token, and carry the ClientHello again.
   def test_the_initials_after_a_retry
     client = client_connection
-    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header
-    retry_packet = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: first.scid, scid: "r".b * 8, token: "t".b)
+    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
+    retry_packet = QUIC::Wire::Retry.new(version: first.version, dcid: first.scid, scid: "r".b * 8, token: "t".b)
     client.receive(retry_packet.seal(first.dcid), from: SERVER, now: 0.01)
     header, now = next_initial(client, now: 0.01)
     assert_equal 0.01, now
@@ -71,15 +77,26 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   # Retry's takes its place (RFC 9000 "Address Validation for Future
   # Connections").
   def test_a_token_from_new_token
-    token = "\x01".b + "t".b * 40
+    token = QUIC::Token.new(value: "\x01".b + "t".b * 40, version: STARTING.number)
     header, = next_initial(client_connection(token:), now: 0.0)
-    assert_equal token, header.token
+    assert_equal token.value, header.token
     # A server that does not take it sends a Retry, whose token the client
     # carries then.
     client = client_connection(token:)
     exchange(client, endpoint)
     assert client.handshake_complete?
-    assert_raises(ArgumentError) { client_connection(token: "".b) }
+    assert_raises(ArgumentError) { client_connection(token: token.value) }
+  end
+
+  # RFC 9369 "TLS Resumption and NEW_TOKEN Tokens": a token of another
+  # version than the one the connection starts in is not used, and the
+  # tracer hears of it.
+  def test_a_token_of_another_version
+    tracer = QUICRecovery::RecordingTracer.new
+    token = QUIC::Token.new(value: "\x01".b + "t".b * 40, version: OTHER.number)
+    header, = next_initial(client_connection(token:, tracer:), now: 0.0)
+    assert_equal "".b, header.token
+    assert_equal [{ reason: :version_mismatch, now: 0.0 }], tracer.of(:token_ignored)
   end
 
   KEY = "\x07".b * 32
@@ -88,10 +105,11 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   # retry_token_key is KEY.
   def route_with(token)
     endpoint = QUIC::Endpoint.server(config: QUIC::Config.new(retry_token_key: KEY), random: Random.new(3), time: NOW, now: 0.0)
+    token = QUIC::Token.new(value: token, version: STARTING.number) if token.is_a?(String)
     endpoint.receive(client_connection(token:).transmits(now: 0.0).first.payload, from: CLIENT, to: SERVER, now: 0.0)
   end
 
-  def new_token(address: CLIENT, version: QUIC::Version::V1.number, time: NOW)
+  def new_token(address: CLIENT, version: STARTING.number, time: NOW)
     QUIC::NewToken.mint(key: QUIC::NewToken.key(KEY), address:, version:, time:, random: Random.new(4))
   end
 
@@ -101,7 +119,7 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
   def test_a_new_token_validates_the_address
     assert_equal true, route_with(new_token).address_validated
     [new_token(address: ["192.0.2.9", 50_000]), new_token(time: NOW - QUIC::NewToken::LIFETIME - 1),
-      new_token(version: 0x6b3343cf), "\x01".b + "x".b * 40].each do |token|
+      new_token(version: OTHER.number), "\x01".b + "x".b * 40].each do |token|
       route = route_with(token)
       assert_instance_of QUIC::Route::Incoming, route
       assert_equal false, route.address_validated
@@ -123,32 +141,45 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
     end
     tokens = [].tap { |all| client.each_event { |e| all << e.token if e.is_a?(QUIC::Event::NewToken) } }
     assert_equal 1, tokens.size
+    assert_equal client.version.number, tokens.first.version
     assert_equal true, route_with(tokens.first).address_validated
   end
 
   def test_retries_the_client_does_not_take
     client = client_connection
-    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header
-    forged = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: first.scid, scid: "f".b * 8, token: "f".b)
+    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
+    forged = QUIC::Wire::Retry.new(version: first.version, dcid: first.scid, scid: "f".b * 8, token: "f".b)
     client.receive(forged.seal("x".b * 8), from: SERVER, now: 0.01)
     header, now = next_initial(client, now: 0.01)
     assert_equal [first.dcid, "".b], [header.dcid, header.token]
-    taken = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: first.scid, scid: "r".b * 8, token: "t".b)
+    taken = QUIC::Wire::Retry.new(version: first.version, dcid: first.scid, scid: "r".b * 8, token: "t".b)
     client.receive(taken.seal(first.dcid), from: SERVER, now:)
-    another = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: first.scid, scid: "a".b * 8, token: "a".b)
+    another = QUIC::Wire::Retry.new(version: first.version, dcid: first.scid, scid: "a".b * 8, token: "a".b)
     client.receive(another.seal(first.dcid), from: SERVER, now:)
     header, = next_initial(client, now:)
     assert_equal ["r".b * 8, "t".b], [header.dcid, header.token]
+  end
+
+  # RFC 9369 "Compatible Negotiation Requirements": a client ignores a
+  # Retry of any version but the one it started in, though it supports it.
+  def test_a_retry_of_another_version
+    client = client_connection(config: QUIC::Config.new(versions: [QUIC::Version::V1, QUIC::Version::V2]))
+    first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
+    assert_equal QUIC::Version::V1, first.version
+    other = QUIC::Wire::Retry.new(version: QUIC::Version::V2, dcid: first.scid, scid: "r".b * 8, token: "t".b)
+    client.receive(other.seal(first.dcid), from: SERVER, now: 0.01)
+    header, = next_initial(client, now: 0.01)
+    assert_equal [first.dcid, "".b], [header.dcid, header.token]
   end
 
   def test_no_retry_after_the_server_answered
     client = client_connection
     server = server_connection
     first = client.transmits(now: 0.0).first.payload
-    header = QUIC::Wire::Packet.parse(first, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     server.receive(first, from: CLIENT, now: 0.0)
     server.transmits(now: 0.0).each { client.receive(_1.payload, from: SERVER, now: 0.0) }
-    retry_packet = QUIC::Wire::Retry.new(version: QUIC::Version::V1, dcid: header.scid, scid: "r".b * 8, token: "t".b)
+    retry_packet = QUIC::Wire::Retry.new(version: header.version, dcid: header.scid, scid: "r".b * 8, token: "t".b)
     client.receive(retry_packet.seal(header.dcid), from: SERVER, now: 0.01)
     handshake(client, server)
     assert client.handshake_complete?

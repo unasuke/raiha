@@ -23,14 +23,16 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
       QUIC::Wire::Frame::NewConnectionID.new(sequence_number:, retire_prior_to: 0, connection_id: format("c%07d", sequence_number).b,
         stateless_reset_token: format("%016d", sequence_number).b)
     end
-    issued.each_slice(30).with_index { |frames, index| server.receive(packet(keylog, *frames, number: 900 + index), from: CLIENT, now:) }
+    issued.each_slice(30).with_index do |frames, index|
+      server.receive(packet(keylog, *frames, version: server.version, number: 900 + index), from: CLIENT, now:)
+    end
     server.transmits(now:)
     [server, keylog, now]
   end
 
-  # A client's 1-RTT packet to "s" * 8 with `frames`.
-  def packet(keylog, *frames, number:)
-    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), packet_number: number)
+  # A client's 1-RTT packet of `version` to "s" * 8 with `frames`.
+  def packet(keylog, *frames, version:, number:)
+    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), version:, packet_number: number)
   end
 
   def challenge(data) = QUIC::Wire::Frame::PathChallenge.new(data:)
@@ -39,8 +41,8 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
   # Destination Connection ID and frames, PADDING left out.
   def sent(server, keylog, now)
     server.transmits(now:).map do |transmit|
-      dcid = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8).header.dcid
-      frames = server_one_rtt(keylog, transmit.payload, phase: 0)&.last || []
+      dcid = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
+      frames = server_one_rtt(keylog, transmit.payload, version: server.version, phase: 0)&.last || []
       [transmit.destination, transmit.payload.bytesize, dcid, frames.reject { _1.is_a?(QUIC::Wire::Frame::Padding) }]
     end
   end
@@ -55,7 +57,7 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
   # after.
   def test_a_probe_is_answered_with_a_probe
     server, keylog, now = connected
-    probe = packet(keylog, challenge("abcdefgh".b), number: 1000)
+    probe = packet(keylog, challenge("abcdefgh".b), version: server.version, number: 1000)
     server.receive(probe, from: NEW, to: SERVER, now:)
     (destination, size, dcid, frames), *rest = on(NEW, sent(server, keylog, now))
     assert_equal [NEW, "c0000001"], [destination, dcid]
@@ -71,14 +73,16 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
   # Validation"); its answer ends the validation.
   def test_a_short_challenge_is_followed_by_a_full_one
     server, keylog, now = connected
-    server.receive(packet(keylog, challenge("abcdefgh".b), number: 1000), from: NEW, to: SERVER, now:)
+    server.receive(packet(keylog, challenge("abcdefgh".b), version: server.version, number: 1000), from: NEW, to: SERVER, now:)
     first = on(NEW, sent(server, keylog, now)).first.last.grep(QUIC::Wire::Frame::PathChallenge).first
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.data), number: 1001), from: NEW, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: first.data), version: server.version, number: 1001), from: NEW,
+      to: SERVER, now:)
     (_, size, _, frames), = on(NEW, sent(server, keylog, now))
     assert_equal 1200, size
     full = frames.grep(QUIC::Wire::Frame::PathChallenge).first
     refute_nil full
-    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: full.data), number: 1002), from: NEW, to: SERVER, now:)
+    server.receive(packet(keylog, QUIC::Wire::Frame::PathResponse.new(data: full.data), version: server.version, number: 1002), from: NEW,
+      to: SERVER, now:)
     assert_empty on(NEW, sent(server, keylog, now + 30.0).tap { server.handle_timeout(now: now + 30.0) })
   end
 
@@ -87,7 +91,7 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
   # client's ID it sent with is retired.
   def test_an_unanswered_challenge
     server, keylog, now = connected
-    server.receive(packet(keylog, challenge("abcdefgh".b), number: 1000), from: NEW, to: SERVER, now:)
+    server.receive(packet(keylog, challenge("abcdefgh".b), version: server.version, number: 1000), from: NEW, to: SERVER, now:)
     sent(server, keylog, now)
     pto = 0.333 + 4 * 0.1665 + 0.025
     times = []
@@ -109,11 +113,11 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
   # its next challenge goes with an ID no path sent with.
   def test_a_path_s_id_retired
     server, keylog, now = connected
-    server.receive(packet(keylog, challenge("abcdefgh".b), number: 1000), from: NEW, to: SERVER, now:)
+    server.receive(packet(keylog, challenge("abcdefgh".b), version: server.version, number: 1000), from: NEW, to: SERVER, now:)
     assert_equal ["c0000001"], on(NEW, sent(server, keylog, now)).map { _1[2] }
     issued = QUIC::Wire::Frame::NewConnectionID.new(sequence_number: 4, retire_prior_to: 2, connection_id: "c0000004".b,
       stateless_reset_token: format("%016d", 4).b)
-    server.receive(packet(keylog, issued, number: 1001), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, issued, version: server.version, number: 1001), from: CLIENT, to: SERVER, now:)
     datagrams = []
     while datagrams.empty?
       now = server.next_timeout
@@ -127,7 +131,7 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
   # a new address goes unanswered.
   def test_no_id_to_answer_with
     server, keylog, now = connected(ids: 0)
-    server.receive(packet(keylog, challenge("abcdefgh".b), number: 1000), from: NEW, to: SERVER, now:)
+    server.receive(packet(keylog, challenge("abcdefgh".b), version: server.version, number: 1000), from: NEW, to: SERVER, now:)
     assert_empty on(NEW, sent(server, keylog, now))
   end
 
@@ -150,7 +154,8 @@ class RaihaQUICConnectionPathValidationTest < Minitest::Test
     peers = Peers.new
     server, keylog, now = connected(ids: 1000, config: QUIC::Config.new(active_connection_id_limit: 1001), peers:)
     (1..1000).each do |i|
-      server.receive(packet(keylog, challenge([i].pack("Q>")), number: 2000 + i), from: ["203.0.113.1", 10_000 + i], to: SERVER, now:)
+      server.receive(packet(keylog, challenge([i].pack("Q>")), version: server.version, number: 2000 + i),
+        from: ["203.0.113.1", 10_000 + i], to: SERVER, now:)
     end
     destinations = sent(server, keylog, now).map(&:first).uniq - [CLIENT]
     assert_equal [10_998, 10_999, 11_000], destinations.map(&:last).sort

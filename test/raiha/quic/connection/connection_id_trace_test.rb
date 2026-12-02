@@ -25,8 +25,8 @@ class RaihaQUICConnectionConnectionIDTraceTest < Minitest::Test
     issued = QUIC::Wire::Frame::NewConnectionID.new(sequence_number: 1, retire_prior_to: 1, connection_id: "d".b * 8,
       stateless_reset_token: "t".b * 16)
     server.receive(client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode([issued], ack_delay_exponent: 3),
-      packet_number: 900), from: CLIENT, now:)
-    server.receive(client_one_rtt(keylog, dcid: "z".b * 8, payload: "\x01".b, packet_number: 901), from: CLIENT, now:)
+      version: server.version, packet_number: 900), from: CLIENT, now:)
+    server.receive(client_one_rtt(keylog, dcid: "z".b * 8, payload: "\x01".b, version: server.version, packet_number: 901), from: CLIENT, now:)
     assert_equal [[:remote, "c".b * 8, "d".b * 8], [:local, "s".b * 8, "z".b * 8]], updates(server_tracer)
   end
 end

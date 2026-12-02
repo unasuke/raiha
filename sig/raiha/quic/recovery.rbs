@@ -62,6 +62,7 @@ module Raiha::QUIC
     def amplification_limited: (bool limited, now: Float) -> void
     def discard_space: (:initial | :handshake packet_type, now: Float) -> void
     def on_retry: (now: Float) -> Outcome
+    def start_over: (now: Float) -> void
     def on_zero_rtt_rejected: (now: Float) -> void
     def next_timeout: () -> Float?
     def on_timeout: (now: Float) -> Outcome

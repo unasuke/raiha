@@ -69,6 +69,7 @@ module Raiha::QUIC
     def adopt: (rtt: Recovery::RttEstimator, congestion: Congestion::_Controller, startup: Congestion::_StartupController?, pacer: Pacer,
                 rate_meter: Recovery::RateMeter, rtt_heard: bool, max_datagram_size: Integer, mtu_search: MTUSearch?,
                 ecn: [:testing | :capable | :failed, Integer, Integer]) -> void
+    def test_ecn_again: () -> void
     private def start_learning: () -> void
     def congestion: () -> Congestion::_Controller
     def add_in_flight: (sent_bytes: Integer, ack_eliciting: bool, now: Float) -> void

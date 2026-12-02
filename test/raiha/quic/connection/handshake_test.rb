@@ -52,8 +52,8 @@ class RaihaQUICConnectionHandshakeTest < Minitest::Test
   def test_the_server_reads_the_client_initial
     client = client_connection
     datagram = client.transmits(now: 0.0).first.payload
-    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8)
-    initial = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: QUIC::Version::V1)
+    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    initial = QUIC::Crypto::Initial.derive(dcid: packet.header.dcid, version: client.version)
     unmasked = packet.unmask(initial.client.header_protection, largest: nil)
     frames = QUIC::Wire::Frame.parse(unmasked.open(initial.client.aead), packet_type: :initial, ack_delay_exponent: 3)
     assert_equal [0], unmasked.packet_number.then { [_1] }
@@ -100,10 +100,10 @@ class RaihaQUICConnectionHandshakeTest < Minitest::Test
       first = client.transmits(now: 0.0).first.payload
       server.receive(first, from: CLIENT, now: 0.0)
       reply = server.transmits(now: 0.0)
-      server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8).header.scid
+      server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
       reply.each { client.receive(_1.payload, from: SERVER, now: 0.0) }
       handshake(client, server)
-      server.receive(client_one_rtt(keylog, dcid: server_id, payload:), from: CLIENT, now: 1.0)
+      server.receive(client_one_rtt(keylog, dcid: server_id, payload:, version: server.version), from: CLIENT, now: 1.0)
       assert server.closing?
       assert_equal [QUIC::ErrorCode::PROTOCOL_VIOLATION, type], [server.close_reason.code, server.close_reason.frame_type]
     end
@@ -118,7 +118,7 @@ class RaihaQUICConnectionHandshakeTest < Minitest::Test
     now = 0.0
     6.times do
       client.transmits(now:).each do |transmit|
-        sizes << transmit.payload.bytesize if QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8).header.type == :initial
+        sizes << transmit.payload.bytesize if QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.type == :initial
         server.receive(transmit.payload, from: CLIENT, now:)
       end
       server.transmits(now:).each { client.receive(_1.payload, from: SERVER, now:) }

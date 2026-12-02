@@ -1,7 +1,7 @@
 module Raiha::QUIC
   class TransportParameters < Data
     type sender = :client | :server
-    type value = Integer | Float | bool | String | PreferredAddress | nil
+    type value = Integer | Float | bool | String | PreferredAddress | VersionInformation | nil
 
     IDS: Hash[Symbol, Integer]
     NAMES: Hash[Integer, Symbol]
@@ -29,6 +29,18 @@ module Raiha::QUIC
       private def self.address: (String bytes, Integer port) -> address?
     end
 
+    class VersionInformation < Data
+      attr_reader chosen: Integer
+      attr_reader available: Array[Integer]
+
+      def self.new: (chosen: Integer, available: Array[Integer]) -> instance
+                  | (Integer chosen, Array[Integer] available) -> instance
+      def initialize: (chosen: Integer, available: Array[Integer]) -> void
+      def self.read: (Wire::Reader reader, sender: sender) -> VersionInformation
+
+      def encode: () -> String
+    end
+
     attr_reader original_destination_connection_id: String?
     attr_reader max_idle_timeout: Float
     attr_reader stateless_reset_token: String?
@@ -46,6 +58,7 @@ module Raiha::QUIC
     attr_reader active_connection_id_limit: Integer
     attr_reader initial_source_connection_id: String?
     attr_reader retry_source_connection_id: String?
+    attr_reader version_information: VersionInformation?
     attr_reader max_datagram_frame_size: Integer
 
     def self.new: (?original_destination_connection_id: String?, ?max_idle_timeout: Float, ?stateless_reset_token: String?,
@@ -53,20 +66,22 @@ module Raiha::QUIC
                    ?initial_max_stream_data_bidi_remote: Integer, ?initial_max_stream_data_uni: Integer, ?initial_max_streams_bidi: Integer,
                    ?initial_max_streams_uni: Integer, ?ack_delay_exponent: Integer, ?max_ack_delay: Float, ?disable_active_migration: bool,
                    ?preferred_address: PreferredAddress?, ?active_connection_id_limit: Integer, ?initial_source_connection_id: String?,
-                   ?retry_source_connection_id: String?, ?max_datagram_frame_size: Integer) -> instance
+                   ?retry_source_connection_id: String?, ?version_information: VersionInformation?,
+                   ?max_datagram_frame_size: Integer) -> instance
     def initialize: (?original_destination_connection_id: String?, ?max_idle_timeout: Float, ?stateless_reset_token: String?,
                      ?max_udp_payload_size: Integer, ?initial_max_data: Integer, ?initial_max_stream_data_bidi_local: Integer,
                      ?initial_max_stream_data_bidi_remote: Integer, ?initial_max_stream_data_uni: Integer, ?initial_max_streams_bidi: Integer,
                      ?initial_max_streams_uni: Integer, ?ack_delay_exponent: Integer, ?max_ack_delay: Float, ?disable_active_migration: bool,
                      ?preferred_address: PreferredAddress?, ?active_connection_id_limit: Integer, ?initial_source_connection_id: String?,
-                     ?retry_source_connection_id: String?, ?max_datagram_frame_size: Integer) -> void
+                     ?retry_source_connection_id: String?, ?version_information: VersionInformation?,
+                     ?max_datagram_frame_size: Integer) -> void
     def self.decode: (String bytes, sender: sender) -> TransportParameters
 
     def encode: () -> String
-    def self.write: (Wire::Writer writer, Symbol name, Integer | Float | bool | String | PreferredAddress | nil value) -> Wire::Writer
+    def self.write: (Wire::Writer writer, Symbol name, value value) -> Wire::Writer
     def remembered: () -> RememberedTransportParameters
 
-    private def self.read_value: (Symbol name, Wire::Reader value) -> (Integer | Float | bool | String | PreferredAddress)
+    private def self.read_value: (Symbol name, Wire::Reader value, sender sender) -> (Integer | Float | bool | String | PreferredAddress | VersionInformation)
 
     module Extension
       TYPE: Integer

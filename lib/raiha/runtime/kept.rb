@@ -13,7 +13,7 @@ module Raiha::Runtime
     def initialize(tracer)
       @tracer = tracer
       @tickets = [] #: Array[Raiha::QUIC::Session]
-      @tokens = [] #: Array[String]
+      @tokens = [] #: Array[Raiha::QUIC::Token]
     end
 
     def tickets = @tickets.dup

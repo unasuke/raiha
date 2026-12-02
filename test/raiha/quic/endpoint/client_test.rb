@@ -49,7 +49,7 @@ class RaihaQUICEndpointClientTest < Minitest::Test
     20.times do
       client.each_transmit(now:) { dispatch(server, server.receive(_1.payload, from: CLIENT, to: SERVER, now:), now, with_retry:) }
       server.each_transmit(now:) do |transmit|
-        header = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8)
+        header = QUIC::Wire::Packet.parse(transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
         server_id = header.header.scid if header.is_a?(QUIC::Wire::Packet::Parsed) && header.header.is_a?(QUIC::Wire::LongHeader)
         routes << client.receive(transmit.payload, from: SERVER, to: CLIENT, now:)
       end
@@ -141,7 +141,7 @@ class RaihaQUICEndpointClientTest < Minitest::Test
     client = client_endpoint
     connection = connect(client)
     header = nil
-    client.each_transmit(now: 0.0) { header = QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8).header }
+    client.each_transmit(now: 0.0) { header = QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header }
     negotiation = QUIC::Wire::VersionNegotiation.new(dcid: header.scid, scid: header.dcid, versions: [0x0a0a0a0a]).encode
     assert_equal QUIC::Route::Deliver.new(connection:), client.receive(negotiation, from: SERVER, now: 0.01)
     assert connection.closed?

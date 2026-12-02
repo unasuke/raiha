@@ -107,7 +107,7 @@ the runner's clone and runs `run.py` on it with the arguments given:
 ```sh
 PYTHON=$PWD/tmp/quic-interop-runner/.venv/bin/python \
   interop/run_interop_runner.sh -c raiha -s raiha \
-  -t handshake,transfer,multiplexing,retry,chacha20,keyupdate,http3,resumption,zerortt -d
+  -t handshake,transfer,multiplexing,retry,chacha20,keyupdate,http3,resumption,zerortt,v2 -d
 ```
 
 The runner never takes the compose down, so a network it made
@@ -127,7 +127,7 @@ later. The sim-less compose pins the containers to
 hardcodes) and sets `NETWORK_SIMULATOR=none`, under which each
 endpoint captures its own trace with tcpdump (`run_endpoint.sh`).
 
-The CI job `next-interop-runner` runs the nine above. versionnegotiation
+The CI job `next-interop-runner` runs the ten above. versionnegotiation
 is implemented on both sides but left out, as the runner cannot run it
 yet: `testcases_quic.py` defines `TestCaseVersionNegotiation` but
 leaves it out of `TESTCASES_QUIC`, so `-t` does not take it, and its
@@ -157,6 +157,7 @@ http3: `interop/lib/raiha_interop/runner.rb` hands the role to
 | `zerortt` | as for `resumption`, with the rest in 0-RTT, asked again in 1-RTT if the server rejects it | as for `resumption`, and takes 0-RTT, recorded with no time to warm up |
 | `multiconnect` | each request on a connection of its own, one after another | as for `handshake` |
 | `ecn` | as for `handshake`; its packets are marked ECT(0), as all are | as for `handshake` |
+| `v2` | as for `handshake`, starting in version 1 and offering version 2 (RFC 9369) | as for `handshake`, switching a client that offers version 2 to it |
 | `connectionmigration` | the runner gives it `transfer`: it moves to the server's preferred address, IPv6 first, once the handshake is confirmed and one of its connection IDs acknowledged | offers its own first IPv4 and IPv6 addresses on port 4434 as its preferred address, listens there too, and moves there once it has validated the client's path to it |
 
 Everything else returns exit status 127, which the runner reports as

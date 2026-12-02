@@ -10,7 +10,8 @@ module RaihaInterop
   # A path with no file gets nothing. It runs until the runner stops it.
   # For the connectionmigration testcase, it offers its own addresses, of
   # IPv4 and IPv6, on PREFERRED_PORT as its preferred address, and listens
-  # there too.
+  # there too. For v2, it switches a client that starts in version 1 and
+  # offers version 2 to version 2.
   #
   # It gives tickets sealed with a key made at random as it starts, and
   # takes 0-RTT from them. As no ticket opens from before the start, the
@@ -41,7 +42,7 @@ module RaihaInterop
       @keyring = TLS::Keyring.server(config: @tls_config, identities: [identity])
       @anti_replay = TLS::AntiReplay::Memory.new(now: Time.now, warmup: false)
       @keylog = keylog
-      config = quic_config
+      config = @testcase == "v2" ? quic_config(versions: [QUIC::Version::V2, QUIC::Version::V1]) : quic_config
       @sockets = [udp_socket("::", (@env["BIND_PORT"] || PORT).to_i)]
       if @testcase == "connectionmigration"
         config = config.with(preferred_address: preferred_address)

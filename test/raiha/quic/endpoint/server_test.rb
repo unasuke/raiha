@@ -42,7 +42,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
 
   def test_a_first_initial_is_offered
     datagram = client_connection.transmits(now: 0.0).first.payload
-    header = QUIC::Wire::Packet.parse(datagram, dcid_length: 8).header
+    header = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
     route = endpoint.receive(datagram, from: CLIENT, to: SERVER, now: 0.0)
     assert_instance_of QUIC::Route::Incoming, route
     assert_equal CLIENT, route.remote
@@ -94,25 +94,34 @@ class RaihaQUICEndpointServerTest < Minitest::Test
   def test_a_short_first_connection_id
     endpoint = endpoint(config: QUIC::Config.new(**KEYS, connection_id_length: 4))
     assert_equal QUIC::Route::Drop.new(reason: :short_connection_id), endpoint.receive(initial(dcid: "d".b * 7), from: CLIENT, now: 0.0)
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: CLIENT, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: CLIENT, time: NOW)
     assert_instance_of QUIC::Route::Incoming, endpoint.receive(initial(dcid: "r".b * 4, token:), from: CLIENT, now: 0.0)
   end
 
   # RFC 9000 "Address Validation Using Retry Packets": a Retry token shows
   # the address, and carries the client's first Destination Connection ID.
   def test_a_retry_token
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: CLIENT, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: CLIENT, time: NOW)
     route = endpoint.receive(initial(token:), from: CLIENT, now: 0.0)
     assert route.address_validated
     assert_equal "o".b * 8, route.handle.original_destination_connection_id
     assert_equal DCID, route.handle.retry_source_connection_id
   end
 
+  # RFC 9369 "Compatible Negotiation Requirements": a client changes no
+  # version after a Retry, so an Initial in another version than the
+  # Retry's, though its token verifies, is dropped without a word.
+  def test_a_retry_token_of_another_version
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8,
+      version: QUIC::Version::V2.number, address: CLIENT, time: NOW)
+    assert_equal QUIC::Route::Drop.new(reason: :version_mismatch), endpoint.receive(initial(token:), from: CLIENT, now: 0.0)
+  end
+
   # The code of the CONNECTION_CLOSE in the server's Initial packet that
   # `route` answers a client's Initial to DCID with.
   def close_code(route)
     keys = QUIC::Crypto::Initial.derive(dcid: DCID, version: QUIC::Version::V1).server
-    payload = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8).unmask(keys.header_protection, largest: nil).open(keys.aead)
+    payload = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil).open(keys.aead)
     QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).first.code
   end
 
@@ -120,7 +129,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
   # does not verify is answered with INVALID_TOKEN, and nothing is kept.
   def test_a_retry_token_for_another_address
     endpoint = endpoint()
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: SERVER, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: SERVER, time: NOW)
     route = endpoint.receive(initial(token:), from: CLIENT, now: 0.0)
     assert_equal CLIENT, route.transmit.destination
     assert_equal QUIC::ErrorCode::INVALID_TOKEN, close_code(route)
@@ -128,7 +137,7 @@ class RaihaQUICEndpointServerTest < Minitest::Test
   end
 
   def test_an_expired_retry_token
-    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, address: CLIENT, time: NOW)
+    token = QUIC::RetryToken.mint(key: KEYS[:retry_token_key], original_destination_connection_id: "o".b * 8, version: 1, address: CLIENT, time: NOW)
     later = QUIC::RetryToken::LIFETIME + 1.0
     assert_equal QUIC::ErrorCode::INVALID_TOKEN, close_code(endpoint.receive(initial(token:), from: CLIENT, now: later))
   end
@@ -207,14 +216,26 @@ class RaihaQUICEndpointServerTest < Minitest::Test
     assert_instance_of QUIC::Route::Respond, endpoint.receive(packet, from: CLIENT, now: 1.0 / QUIC::Endpoint::RESET_TOTAL_RATE)
   end
 
-  # RFC 9000 "Version Negotiation": the versions supported, the connection
-  # IDs echoed in each other's places.
+  # RFC 9000 "Version Negotiation": the versions supported and a reserved
+  # one (RFC 9368 "Incompatible Version Negotiation"), the connection IDs
+  # echoed in each other's places.
   def test_an_unknown_version
     route = endpoint.receive(unsupported(size: 1200), from: CLIENT, to: SERVER, now: 0.0)
     assert_equal CLIENT, route.transmit.destination
     assert_equal SERVER, route.transmit.source
-    negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8)
-    assert_equal QUIC::Wire::VersionNegotiation.new(dcid: SCID, scid: DCID, versions: [QUIC::Version::V1.number]), negotiation
+    negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    assert_equal [SCID, DCID], [negotiation.dcid, negotiation.scid]
+    assert_equal QUIC::Config.new.versions.map(&:number), negotiation.versions[0...-1]
+    assert_equal 0x0a0a_0a0a, negotiation.versions.last & 0x0f0f_0f0f
+  end
+
+  # RFC 9368 "Server Deployments of QUIC": the versions offered, while a
+  # version is being added, are fewer than those taken.
+  def test_the_versions_offered
+    config = QUIC::Config.new(**KEYS, versions: [QUIC::Version::V2, QUIC::Version::V1], offered_versions: [QUIC::Version::V1])
+    route = endpoint(config:).receive(unsupported(size: 1200), from: CLIENT, to: SERVER, now: 0.0)
+    negotiation = QUIC::Wire::Packet.parse(route.transmit.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    assert_equal [QUIC::Version::V1.number], negotiation.versions[0...-1]
   end
 
   def test_an_unknown_version_in_a_small_datagram

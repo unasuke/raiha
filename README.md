@@ -2,7 +2,7 @@
 
 Raiha is QUIC, HTTP/3 and TLS 1.3 written in Ruby. The protocols are implemented in Ruby itself; the `openssl` gem provides only the cryptographic primitives.
 
-- QUIC version 1 (RFC 9000, RFC 9001, RFC 9002): streams, DATAGRAM frames (RFC 9221), 0-RTT and resumption, Retry, connection migration and preferred addresses, path MTU discovery, ECN, NewReno and CUBIC
+- QUIC version 1 (RFC 9000, RFC 9001, RFC 9002) and version 2 (RFC 9369), with Compatible Version Negotiation (RFC 9368): streams, DATAGRAM frames (RFC 9221), 0-RTT and resumption, Retry, connection migration and preferred addresses, path MTU discovery, ECN, NewReno and CUBIC
 - HTTP/3 (RFC 9114) with QPACK (RFC 9204) and extensible priorities (RFC 9218)
 - TLS 1.3, for QUIC and over TCP
 - A sans-I/O core: the protocols do no I/O, and you drive them from your own socket loop

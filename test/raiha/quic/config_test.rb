@@ -11,7 +11,7 @@ class RaihaQUICConfigTest < Minitest::Test
       config.to_h.values_at(:max_idle_timeout, :max_udp_payload_size, :initial_max_data, :initial_max_stream_data_uni,
         :initial_max_streams_bidi, :initial_max_streams_uni, :max_ack_delay, :ack_delay_exponent, :active_connection_id_limit,
         :disable_active_migration, :max_datagram_frame_size)
-    assert_equal [[QUIC::Version::V1], 8, 1200, true, 6 * 1024 * 1024, 15 * 1024 * 1024, 15 * 1024 * 1024],
+    assert_equal [[QUIC::Version::V2, QUIC::Version::V1], 8, 1200, true, 6 * 1024 * 1024, 15 * 1024 * 1024, 15 * 1024 * 1024],
       config.to_h.values_at(:versions, :connection_id_length, :initial_max_datagram_size, :enable_pmtud, :max_stream_receive_window,
         :max_receive_window, :max_send_buffer)
   end
@@ -42,11 +42,31 @@ class RaihaQUICConfigTest < Minitest::Test
   end
 
   def test_implementation_settings
-    [{ versions: [] }, { versions: [QUIC::Version::V1.with(number: 0x6b3343cf)] }, { connection_id_length: 21 },
+    [{ versions: [] }, { versions: [QUIC::Version::V1.with(number: 0x1a2a3a4a)] }, { versions: [QUIC::Version::V1, QUIC::Version::V1] },
+     { connection_id_length: 21 },
      { connection_id_length: -1 }, { initial_max_datagram_size: 1199 }, { max_send_buffer: 0 }].each do |fields|
       assert_raises(ArgumentError, fields.inspect) { Config.new(**fields) }
     end
     assert_equal 0, Config.new(connection_id_length: 0).connection_id_length
+  end
+
+  # RFC 9368 "Server Deployments of QUIC": the versions offered are some
+  # of those accepted, and those fully deployed some of those offered, none
+  # at all among them. Unset, each is the set above it.
+  def test_versions_of_a_deployment
+    v1, v2 = QUIC::Version::V1, QUIC::Version::V2
+    both = Config.new(versions: [v2, v1])
+    assert_equal [[v2, v1], [v2, v1], nil, nil], [both.offered, both.deployed, both.offered_versions, both.deployed_versions]
+    adding = Config.new(versions: [v2, v1], offered_versions: [v1])
+    assert_equal [[v1], [v1]], [adding.offered, adding.deployed]
+    removing = Config.new(versions: [v2, v1], deployed_versions: [])
+    assert_equal [[v2, v1], []], [removing.offered, removing.deployed]
+    assert Ractor.shareable?(Config.new(versions: [v2, v1], offered_versions: [v2, v1], deployed_versions: [v1]))
+    [{ versions: [v1], offered_versions: [v2] }, { versions: [v2, v1], offered_versions: [] },
+     { versions: [v2, v1], offered_versions: [v1, v1] }, { versions: [v2, v1], offered_versions: [v1], deployed_versions: [v2] },
+     { versions: [v1], deployed_versions: [v2] }, { versions: [v1], deployed_versions: [v1, v1] }].each do |fields|
+      assert_raises(ArgumentError, fields.inspect) { Config.new(**fields) }
+    end
   end
 
   # The receive windows can grow from the initial ones.

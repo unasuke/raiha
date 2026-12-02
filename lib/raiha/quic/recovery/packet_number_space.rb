@@ -336,11 +336,15 @@ module Raiha::QUIC
 
       # Throws everything sent away, and gives the records that were still
       # waiting (RFC 9002 "Discarding Keys and Packet State"). The packet
-      # numbers go on.
+      # numbers go on. The ECN counts start again, as what comes after a
+      # Retry or a Version Negotiation packet goes to a peer that counts
+      # from nothing.
       def discard
         records = @sent.values
         @sent.clear
         @lost.clear
+        @ect0_sent = 0
+        @ecn_counts = NO_ECN_COUNTS
         @received_starts.clear
         @received_ends.clear
         ack_sent

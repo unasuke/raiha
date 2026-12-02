@@ -87,11 +87,11 @@ class RaihaQUICReceiveFuzzTest < Minitest::Test
     run_fuzz("client Initial") do |rng, take|
       if client.nil? || client.closing? || client.draining? || client.closed?
         client = client_connection(random: Random.new(rng.rand(1 << 32)))
-        first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8).header
+        first = QUIC::Wire::Packet.parse(client.transmits(now: 0.0).first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
         number = 0
       end
-      header = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid: first.scid, scid: "s".b * 8)
-      keys = QUIC::Crypto::Initial.derive(dcid: first.dcid, version: QUIC::Version::V1).server
+      header = QUIC::Wire::LongHeader.new(type: :initial, version: first.version, dcid: first.scid, scid: "s".b * 8)
+      keys = QUIC::Crypto::Initial.derive(dcid: first.dcid, version: first.version).server
       take.(datagram = packet(header, random_frames(rng), keys, packet_number: number += 1))
       client.receive(datagram, from: SERVER, now: 0.0)
       client.transmits(now: 0.0)
@@ -113,12 +113,13 @@ class RaihaQUICReceiveFuzzTest < Minitest::Test
         first = client.transmits(now: 0.0).first.payload
         server.receive(first, from: CLIENT, now: 0.0)
         reply = server.transmits(now: 0.0)
-        server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8).header.scid
+        server_id = QUIC::Wire::Packet.parse(reply.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.scid
         reply.each { client.receive(_1.payload, from: SERVER, now: 0.0) }
         handshake(client, server)
         number = 1000
       end
-      take.(datagram = client_one_rtt(keylog, dcid: server_id, payload: random_frames(rng), packet_number: number += 1))
+      take.(datagram = client_one_rtt(keylog, dcid: server_id, payload: random_frames(rng), version: server.version,
+        packet_number: number += 1))
       server.receive(datagram, from: CLIENT, now: 1.0)
       server.transmits(now: 1.0)
     end

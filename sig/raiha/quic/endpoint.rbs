@@ -64,12 +64,13 @@ module Raiha::QUIC
       def keep: (String datagram, from: address, to: address?, ecn: ecn | :ce) -> void
       def expired?: (Float now) -> bool
       def admitted?: () -> bool
-      def admit: (time: Time, dcid_length: Integer, now: Float) -> void
+      def negotiate: (Config config) -> Version
+      def admit: (time: Time, dcid_length: Integer, versions: Array[Version], now: Float) -> void
       def choose_connection_id: (String connection_id) -> String
       def ack_owed?: () -> bool
       def acknowledgment: (now: Float) -> String?
       def next_packet_number: () -> Integer
-      def read: (String datagram, time: Time, dcid_length: Integer, ecn: ecn | :ce, now: Float) -> void
+      def read: (String datagram, time: Time, dcid_length: Integer, versions: Array[Version], ecn: ecn | :ce, now: Float) -> void
       def error: () -> ConnectionError?
       def failed?: () -> bool
       def reject: (Symbol description) -> ConnectionError
@@ -77,7 +78,7 @@ module Raiha::QUIC
       def accepted: () -> ::Raiha::TLS::Handshake::Accepted?
       def take_client_hello: () -> ::Raiha::TLS::Handshake::Accepted?
 
-      private def parse: (String datagram, Integer offset, Integer dcid_length) -> Wire::Packet::Parsed?
+      private def parse: (String datagram, Integer offset, Integer dcid_length, Array[Version] versions) -> Wire::Packet::Parsed?
 
       private def instance_variables_to_inspect: () -> Array[Symbol]
     end
@@ -135,7 +136,7 @@ module Raiha::QUIC
     def initialize: (role: :client | :server, config: Config, random: Crypto::_Random, time: Time, now: Float, connection_ids: _ConnectionIDs) -> void
     def receive: (String datagram, from: address, ?to: address?, ?ecn: ecn | :ce, now: Float, ?forwarded: bool) -> Route::t?
     def connect: (tls_config: ::Raiha::TLS::Config, keyring: ::Raiha::TLS::Keyring, server_name: String, remote: address, now: Float,
-                  ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?, ?token: String?,
+                  ?tracer: _Tracer?, ?keylog: ::Raiha::TLS::Keylog::_Writer?, ?token: Token?,
                   ?session: Session?, ?early_data: bool) -> Connection
     def each_transmit: (now: Float) { (Transmit) -> void } -> void
     def next_timeout: () -> Float?

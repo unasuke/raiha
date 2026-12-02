@@ -396,6 +396,7 @@ module Raiha::TLS
 
       def self.new: (bytes: String, info: ClientHelloInfo) -> instance
                   | (String bytes, ClientHelloInfo info) -> instance
+      def extension_data: (Integer type) -> String?
     end
 
     class Acceptor

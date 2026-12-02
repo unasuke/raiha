@@ -102,5 +102,26 @@ module Raiha::QUIC
     # and :migration_started, :migration_complete and :migration_abandoned
     # as the connection moves to one.
     def migration_state_updated(state:, local:, remote:, now:) = nil
+
+    # How the version of the connection was negotiated (qlog
+    # `version_information`): the versions the client offers, those the
+    # server takes or lists, and the version chosen, each a version number
+    # or nil when not known at this end. A client tells as it starts an
+    # attempt, takes a Version Negotiation packet, or follows the server to
+    # another version; a server as it takes the client's version
+    # information.
+    def version_information(now:, client_versions: nil, server_versions: nil, chosen_version: nil) = nil
+
+    # A client's session to resume went unused for `reason`, :version_mismatch
+    # when its version is not one the client is configured with: a ticket
+    # is of the version of the connection it came on (RFC 9369 "TLS
+    # Resumption and NEW_TOKEN Tokens"). No qlog event has it.
+    def session_ignored(reason:, now:) = nil
+
+    # A client's token of NEW_TOKEN went unused for `reason`,
+    # :version_mismatch when it is of another version than the one the
+    # connection starts in (RFC 9369 "TLS Resumption and NEW_TOKEN Tokens").
+    # No qlog event has it.
+    def token_ignored(reason:, now:) = nil
   end
 end

@@ -37,11 +37,12 @@ class RaihaQUICSessionTest < Minitest::Test
   def server_with_tickets(**options) = server_connection(tls_config: server_config(ticket_key: SEED, **options))
 
   def test_a_session_of_each_ticket
-    events = exchange(client_connection, server_with_tickets)
+    client = client_connection
+    events = exchange(client, server_with_tickets)
     sessions = events.grep(QUIC::Event::SessionTicket).map(&:session)
     assert_equal 2, sessions.size
     session = sessions.first
-    assert_equal ["hq-interop", QUIC::Version::V1.number], [session.alpn, session.version]
+    assert_equal ["hq-interop", client.version.number], [session.alpn, session.version]
     expected = QUIC::Config.new.transport_parameters(initial_source_connection_id: "".b).remembered
     assert_equal expected, session.transport_parameters
     assert_kind_of TLS::Session, session.tls
@@ -80,10 +81,11 @@ class RaihaQUICSessionTest < Minitest::Test
       binding = TLS::Ticket.binding(config.ticket_binding, resumption_binding: [version].pack("N"), server_name: "localhost", alpn: "hq-interop")
       TLS::Ticket.open(session.tls.ticket, keys: config.ticket_keys, binding:, now: NOW, max_size: 8192)
     end
-    assert_equal :aead_failure, open.(0x6b3343cf)
+    other = QUIC::Version::SUPPORTED.find { _1 != server.version }
+    assert_equal :aead_failure, open.(other.number)
     quic = QUIC::Config.new.transport_parameters(initial_source_connection_id: "".b).remembered.encode
     expected = QUIC::Wire::Writer.new.varint(quic.bytesize).bytes(quic).varint(8).bytes("settings").to_s
-    assert_equal expected, open.(QUIC::Version::V1.number).early_data_context
+    assert_equal expected, open.(server.version.number).early_data_context
   end
 
   def test_the_tickets_a_client_holds

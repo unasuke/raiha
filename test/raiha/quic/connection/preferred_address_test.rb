@@ -27,14 +27,14 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
       QUIC::Wire::Frame::NewConnectionID.new(sequence_number:, retire_prior_to: 0, connection_id: format("c%07d", sequence_number).b,
         stateless_reset_token: format("%016d", sequence_number).b)
     end
-    server.receive(packet(keylog, *issued, number: 900), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, *issued, version: server.version, number: 900), from: CLIENT, to: SERVER, now:)
     server.transmits(now:)
     [server, keylog, now]
   end
 
-  # A client's 1-RTT packet with `frames`.
-  def packet(keylog, *frames, number:)
-    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), packet_number: number)
+  # A client's 1-RTT packet of `version` with `frames`.
+  def packet(keylog, *frames, version:, number:)
+    client_one_rtt(keylog, dcid: "s".b * 8, payload: QUIC::Wire::Frame.encode(frames, ack_delay_exponent: 3), version:, packet_number: number)
   end
 
   # The server's datagrams once its delayed ACK is due, `now` and its
@@ -43,7 +43,7 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
   def sent(server, keylog, now)
     server.handle_timeout(now: now + 0.03)
     server.transmits(now: now + 0.03).map do |transmit|
-      frames = server_one_rtt(keylog, transmit.payload, phase: 0)&.last || []
+      frames = server_one_rtt(keylog, transmit.payload, version: server.version, phase: 0)&.last || []
       [transmit.source, frames.grep(QUIC::Wire::Frame::PathChallenge).first&.data]
     end
   end
@@ -65,14 +65,14 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
   # moves the server, the newest packet having come to PREFERRED.
   def test_the_server_validates_the_path_before_it_moves
     server, keylog, now = connected
-    server.receive(packet(keylog, *padded(QUIC::Wire::Frame::PathChallenge.new(data: "abcdefgh".b)), number: 1000), from: CLIENT,
-      to: PREFERRED, now:)
+    server.receive(packet(keylog, *padded(QUIC::Wire::Frame::PathChallenge.new(data: "abcdefgh".b)), version: server.version, number: 1000),
+      from: CLIENT, to: PREFERRED, now:)
     data = challenge(sent(server, keylog, now))
     refute_nil data
-    server.receive(packet(keylog, ping, number: 1001), from: CLIENT, to: PREFERRED, now: now += 0.03)
+    server.receive(packet(keylog, ping, version: server.version, number: 1001), from: CLIENT, to: PREFERRED, now: now += 0.03)
     assert_equal [SERVER], sent(server, keylog, now).map(&:first).uniq
-    server.receive(packet(keylog, answer(data), number: 1002), from: CLIENT, to: PREFERRED, now: now += 0.03)
-    server.receive(packet(keylog, ping, number: 1003), from: CLIENT, to: PREFERRED, now:)
+    server.receive(packet(keylog, answer(data), version: server.version, number: 1002), from: CLIENT, to: PREFERRED, now: now += 0.03)
+    server.receive(packet(keylog, ping, version: server.version, number: 1003), from: CLIENT, to: PREFERRED, now:)
     assert_equal [PREFERRED], sent(server, keylog, now).map(&:first).uniq
   end
 
@@ -82,18 +82,19 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
   # the server goes on sending from SERVER; the answer moves it.
   def test_a_packet_that_is_no_probe_first
     server, keylog, now = connected
-    server.receive(packet(keylog, *padded(ping), number: 1000), from: CLIENT, to: PREFERRED, now:)
+    server.receive(packet(keylog, *padded(ping), version: server.version, number: 1000), from: CLIENT, to: PREFERRED, now:)
     server.handle_timeout(now: now + 0.03)
     transmits = server.transmits(now: now + 0.03)
-    assert_equal ["c0000001"], transmits.select { _1.source == PREFERRED }.map { QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8).header.dcid }
+    assert_equal ["c0000001"], transmits.select { _1.source == PREFERRED }.map { QUIC::Wire::Packet.parse(_1.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid }
     datagrams = transmits.map do |transmit|
-      [transmit.source, server_one_rtt(keylog, transmit.payload, phase: 0)&.last&.grep(QUIC::Wire::Frame::PathChallenge)&.first&.data]
+      frames = server_one_rtt(keylog, transmit.payload, version: server.version, phase: 0)&.last
+      [transmit.source, frames&.grep(QUIC::Wire::Frame::PathChallenge)&.first&.data]
     end
     data = challenge(datagrams)
     refute_nil data
     assert_equal [SERVER], datagrams.reject { |source, data| source == PREFERRED && data }.map(&:first).uniq
-    server.receive(packet(keylog, answer(data), number: 1001), from: CLIENT, to: PREFERRED, now: now += 0.03)
-    server.receive(packet(keylog, ping, number: 1002), from: CLIENT, to: PREFERRED, now:)
+    server.receive(packet(keylog, answer(data), version: server.version, number: 1001), from: CLIENT, to: PREFERRED, now: now += 0.03)
+    server.receive(packet(keylog, ping, version: server.version, number: 1002), from: CLIENT, to: PREFERRED, now:)
     assert_equal [PREFERRED], sent(server, keylog, now).map(&:first).uniq
   end
 
@@ -101,10 +102,10 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
   # answer validates the path, and the server stays.
   def test_the_newest_packet_back_at_the_first_address
     server, keylog, now = connected
-    server.receive(packet(keylog, *padded(ping), number: 1000), from: CLIENT, to: PREFERRED, now:)
+    server.receive(packet(keylog, *padded(ping), version: server.version, number: 1000), from: CLIENT, to: PREFERRED, now:)
     data = challenge(sent(server, keylog, now))
-    server.receive(packet(keylog, ping, number: 1001), from: CLIENT, to: SERVER, now: now += 0.03)
-    server.receive(packet(keylog, answer(data), number: 1002), from: CLIENT, to: PREFERRED, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 1001), from: CLIENT, to: SERVER, now: now += 0.03)
+    server.receive(packet(keylog, answer(data), version: server.version, number: 1002), from: CLIENT, to: PREFERRED, now:)
     assert_equal [SERVER], sent(server, keylog, now).map(&:first).uniq
   end
 
@@ -114,10 +115,10 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
   # client's address is the same.
   def test_a_new_client_address_at_the_preferred_address
     server, keylog, now = connected
-    server.receive(packet(keylog, *padded(ping), number: 1000), from: ELSEWHERE, to: PREFERRED, now:)
+    server.receive(packet(keylog, *padded(ping), version: server.version, number: 1000), from: ELSEWHERE, to: PREFERRED, now:)
     data = challenge(sent(server, keylog, now))
-    server.receive(packet(keylog, answer(data), number: 1001), from: ELSEWHERE, to: PREFERRED, now: now += 0.03)
-    server.receive(packet(keylog, ping, number: 1002), from: ELSEWHERE, to: PREFERRED, now:)
+    server.receive(packet(keylog, answer(data), version: server.version, number: 1001), from: ELSEWHERE, to: PREFERRED, now: now += 0.03)
+    server.receive(packet(keylog, ping, version: server.version, number: 1002), from: ELSEWHERE, to: PREFERRED, now:)
     assert_includes sent(server, keylog, now).select { |_, data| data }.map(&:first), SERVER
   end
 
@@ -127,16 +128,16 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
   # newer.
   def test_newer_packets_to_the_first_address_are_dropped
     server, keylog, now = connected
-    server.receive(packet(keylog, *padded(ping), number: 1000), from: CLIENT, to: PREFERRED, now:)
+    server.receive(packet(keylog, *padded(ping), version: server.version, number: 1000), from: CLIENT, to: PREFERRED, now:)
     data = challenge(sent(server, keylog, now))
-    server.receive(packet(keylog, answer(data), number: 1001), from: CLIENT, to: PREFERRED, now: now += 0.03)
-    server.receive(packet(keylog, ping, number: 1002), from: CLIENT, to: SERVER, now:)
-    server.receive(packet(keylog, ping, number: 950), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, answer(data), version: server.version, number: 1001), from: CLIENT, to: PREFERRED, now: now += 0.03)
+    server.receive(packet(keylog, ping, version: server.version, number: 1002), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, ping, version: server.version, number: 950), from: CLIENT, to: SERVER, now:)
     now += 0.03
     server.handle_timeout(now:)
     transmits = server.transmits(now:)
     assert_equal [PREFERRED], transmits.map(&:source).uniq
-    acked = transmits.flat_map { server_one_rtt(keylog, _1.payload, phase: 0)&.last || [] }.grep(QUIC::Wire::Frame::Ack)
+    acked = transmits.flat_map { server_one_rtt(keylog, _1.payload, version: server.version, phase: 0)&.last || [] }.grep(QUIC::Wire::Frame::Ack)
       .flat_map { |ack| ack.ranges.flat_map(&:to_a) }
     assert_includes acked, 950
     refute_includes acked, 1002
@@ -147,13 +148,15 @@ class RaihaQUICConnectionPreferredAddressTest < Minitest::Test
   # as one from the client would when an attacker forwarded copies.
   def test_newer_packets_to_the_first_address_after_the_client_seemed_to_move
     server, keylog, now = connected
-    server.receive(packet(keylog, *padded(ping), number: 1000), from: ELSEWHERE, to: PREFERRED, now:)
+    server.receive(packet(keylog, *padded(ping), version: server.version, number: 1000), from: ELSEWHERE, to: PREFERRED, now:)
     data = challenge(sent(server, keylog, now))
-    server.receive(packet(keylog, answer(data), number: 1001), from: ELSEWHERE, to: PREFERRED, now: now += 0.03)
-    server.receive(packet(keylog, ping, number: 1002), from: CLIENT, to: SERVER, now:)
+    server.receive(packet(keylog, answer(data), version: server.version, number: 1001), from: ELSEWHERE, to: PREFERRED, now: now += 0.03)
+    server.receive(packet(keylog, ping, version: server.version, number: 1002), from: CLIENT, to: SERVER, now:)
     now += 0.03
     server.handle_timeout(now:)
-    acks = server.transmits(now:).select { (server_one_rtt(keylog, _1.payload, phase: 0)&.last || []).grep(QUIC::Wire::Frame::Ack).any? }
+    acks = server.transmits(now:).select do |transmit|
+      (server_one_rtt(keylog, transmit.payload, version: server.version, phase: 0)&.last || []).grep(QUIC::Wire::Frame::Ack).any?
+    end
     assert_equal [[SERVER, CLIENT]], acks.map { [_1.source, _1.destination] }.uniq
   end
 end

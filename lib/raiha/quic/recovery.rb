@@ -156,6 +156,29 @@ module Raiha::QUIC
       Outcome.new(acked: Outcome::NO_PACKETS, lost: initial.select(&:ack_eliciting) + zero_rtt, probe: nil)
     end
 
+    # A client's Version Negotiation came at `now`, and it starts a new
+    # attempt in another version (RFC 9368 "Incompatible Version
+    # Negotiation"). What it sent in Initial and 0-RTT packets is thrown
+    # away and taken out of flight with nothing to send again, as the new
+    # attempt sends its own; the packet numbers go on, as after a Retry. The
+    # path starts over, and unless a PTO ran out the time from the first
+    # Initial, 5 ms at least, is its first RTT sample, as from a Retry. A
+    # Retry after it takes none across the two attempts.
+    def start_over(now:)
+      @spaces.fetch(:initial).discard
+      @spaces.fetch(:application_data).discard
+      sample = @first_initial_sent_at if @pto_count.zero?
+      @first_initial_sent_at = nil
+      @path.start_over
+      if sample
+        @path.rtt.update(latest_rtt: [now - sample, MIN_RETRY_RTT].max, ack_delay: 0.0, max_ack_delay: @peer_max_ack_delay,
+          handshake_confirmed: false, now:)
+      end
+      @pto_count = 0
+      set_loss_detection_timer(now)
+      trace_metrics(now)
+    end
+
     # The server rejected 0-RTT (RFC 9001 "Rejecting 0-RTT", loss recovery's
     # design, "On a rejected 0-RTT"). The 0-RTT packets are those of
     # Application Data below the first 1-RTT one, or all of them when no

@@ -126,6 +126,44 @@ class RaihaQUICTransportParametersTest < Minitest::Test
     assert_equal ["::1", 443], preferred_address.with(ipv6: ["::1", 443]).choose(families: both, server: ["127.0.0.1", 443])
   end
 
+  def u32s(*numbers) = numbers.pack("N*")
+
+  # RFC 9368 "Version Information": the Chosen Version, then the Available
+  # Versions, four bytes each.
+  def test_version_information
+    information = TP::VersionInformation.new(chosen: 1, available: [0x6b33_43cf, 1, 0x1a2a_3a4a])
+    assert_equal_bin u32s(1, 0x6b33_43cf, 1, 0x1a2a_3a4a), information.encode
+    assert_equal_bin tp(0x11, u32s(1, 0x6b33_43cf, 1, 0x1a2a_3a4a)), TP.new(version_information: information).encode
+    assert_equal information, decode(tp(0x11, information.encode)).version_information
+    assert_nil decode("").version_information
+    assert_predicate decode(tp(0x11, information.encode)).version_information.available, :frozen?
+  end
+
+  # A client offers its Chosen Version; a server's Available Versions may
+  # leave it out, or be empty.
+  def test_version_information_from_each_end
+    assert_rejected(tp(0x0f, SCID) + tp(0x11, u32s(1, 0x6b33_43cf)), "a client's chosen version not offered")
+    assert_rejected(tp(0x0f, SCID) + tp(0x11, u32s(1)), "a client offering nothing")
+    server = ->(value) { TP.decode(tp(0x00, "o" * 8) + tp(0x0f, SCID) + tp(0x11, value), sender: :server).version_information }
+    assert_equal TP::VersionInformation.new(chosen: 1, available: []), server.(u32s(1))
+    assert_equal TP::VersionInformation.new(chosen: 1, available: [0x6b33_43cf]), server.(u32s(1, 0x6b33_43cf))
+  end
+
+  def test_version_information_against_the_rules
+    {
+      "no bytes" => "",
+      "a chosen version cut short" => "\0\0\1",
+      "a length not a multiple of four" => u32s(1, 1) + "\0",
+      "a chosen version of 0" => u32s(0, 0),
+      "an available version of 0" => u32s(1, 1, 0)
+    }.each do |name, value|
+      assert_rejected(tp(0x0f, SCID) + tp(0x11, value), name)
+      assert_rejected(tp(0x00, "o" * 8) + tp(0x0f, SCID) + tp(0x11, value), name, sender: :server)
+    end
+    assert_raises(ArgumentError) { TP::VersionInformation.new(chosen: 0, available: []) }
+    assert_raises(ArgumentError) { TP::VersionInformation.new(chosen: 1, available: [1 << 32]) }
+  end
+
   def test_server_only_parameters_from_a_client
     { 0x00 => "o" * 8, 0x02 => "s" * 16, 0x0d => preferred_address.encode, 0x10 => "y" * 8 }.each do |id, value|
       assert_rejected(tp(0x0f, SCID) + tp(id, value), "0x#{id.to_s(16)}")

@@ -42,7 +42,9 @@ module Raiha::QUIC
       # A Version Negotiation packet comes back as VersionNegotiation, a
       # Retry packet as Retry, and a long header packet in a version not
       # supported as UnsupportedVersion. The first two fill the datagram.
-      def self.parse(datagram, offset: 0, dcid_length:)
+      # The versions supported are `versions`, those the endpoint is
+      # configured with.
+      def self.parse(datagram, offset: 0, dcid_length:, versions:)
         reader = Reader.new(datagram, offset)
         first = reader.u8
         if first & 0x80 == 0
@@ -53,7 +55,7 @@ module Raiha::QUIC
           number = reader.u32
           # Version 0 is Version Negotiation, whatever the other bits say.
           return VersionNegotiation.read(reader) if number.zero?
-          version = Version.find(number) or return UnsupportedVersion.read(number, reader)
+          version = versions.find { |candidate| candidate.number == number } or return UnsupportedVersion.read(number, reader)
           raise Malformed, "the fixed bit is clear" if first & 0x40 == 0
           dcid = connection_id(reader)
           scid = connection_id(reader)

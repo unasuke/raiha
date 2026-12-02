@@ -1,5 +1,6 @@
 require "test_helper"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # 0-RTT over QUIC: a client given a session and early_data: true sends what
 # its streams carry before the handshake completes in 0-RTT packets, to the
@@ -114,16 +115,47 @@ class RaihaQUICZeroRTTTest < Minitest::Test
     end
   end
 
-  # Without early_data: true, or with a session of another version, the
-  # data waits for 1-RTT.
+  # A client of version 1 alone, for a session of version 2.
+  V1_ONLY = QUIC::Config.new(versions: [QUIC::Version::V1])
+
+  # Without early_data: true, or with a session of a version the client is
+  # not configured with, the data waits for 1-RTT.
   def test_no_0rtt_unless_asked
     assert_equal :disabled, client(session:).zero_rtt_state
-    assert_equal :disabled, client(session: session.with(version: 0x6b3343cf), early_data: true).zero_rtt_state
+    assert_equal :disabled, client(config: V1_ONLY, session: session.with(version: QUIC::Version::V2.number), early_data: true).zero_rtt_state
     assert_equal :disabled, client(early_data: true).zero_rtt_state
     client = client(session:)
     server = server()
     client.transmits(now: LATER).each { |transmit| server.receive(transmit.payload, from: CLIENT, now: LATER) }
     assert_empty server.readable_streams.to_a
+  end
+
+  # RFC 9369 "TLS Resumption and NEW_TOKEN Tokens": a session of a version
+  # the client is not configured with is not offered at all, and the tracer
+  # hears of it; the connection starts in the first version configured,
+  # with a full handshake.
+  def test_a_session_of_another_version_goes_unused
+    tracer = QUICRecovery::RecordingTracer.new
+    client = client(config: V1_ONLY, session: session.with(version: QUIC::Version::V2.number), early_data: true, tracer:)
+    assert_equal [{ reason: :version_mismatch, now: LATER }], tracer.of(:session_ignored)
+    first = QUIC::Wire::Packet.parse(client.transmits(now: LATER).first.payload, dcid_length: 8, versions: QUIC::Version::SUPPORTED)
+    assert_equal QUIC::Version::V1, first.header.version
+    client = client(config: V1_ONLY, session: session.with(version: QUIC::Version::V2.number))
+    server = server()
+    exchange(client, server, now: LATER)
+    refute events(client).grep(QUIC::Event::Connected).first.handshake.resumed
+  end
+
+  # A session of a version the client is configured with, though not the
+  # first, starts the connection in that version.
+  def test_a_session_starts_in_its_version
+    tracer = QUICRecovery::RecordingTracer.new
+    config = QUIC::Config.new(versions: [QUIC::Version::V1, QUIC::Version::V2])
+    client = client(config:, session: session.with(version: QUIC::Version::V2.number), early_data: true, tracer:)
+    assert_empty tracer.of(:session_ignored)
+    assert_equal :pending, client.zero_rtt_state
+    first = QUIC::Wire::Packet.parse(client.transmits(now: LATER).first.payload, dcid_length: 8, versions: QUIC::Version::SUPPORTED)
+    assert_equal QUIC::Version::V2, first.header.version
   end
 
   # A rejected 0-RTT rolls the client back (RFC 9001 "Accepting and
@@ -169,11 +201,11 @@ class RaihaQUICZeroRTTTest < Minitest::Test
   def client_at_the_server_initial
     client = client(session:, early_data: true)
     sent = client.transmits(now: LATER)
-    odcid = QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8).header.dcid
+    odcid = QUIC::Wire::Packet.parse(sent.first.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
     server = server()
     sent.each { |transmit| server.receive(transmit.payload, from: CLIENT, now: LATER) }
     datagram = server.transmits(now: LATER).first.payload
-    initial = QUIC::Wire::Packet.parse(datagram, dcid_length: 8)
+    initial = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
     client.receive(datagram.byteslice(0, initial.end_offset), from: SERVER, now: LATER)
     [client, QUIC::Config.new.transport_parameters(initial_source_connection_id: initial.header.scid, original_destination_connection_id: odcid)]
   end
@@ -219,6 +251,17 @@ class RaihaQUICZeroRTTTest < Minitest::Test
     exchange(client, server(app_early_data_context: "other".b, tracer:), now: LATER)
     assert_equal :rejected, client.zero_rtt_state
     assert_equal [:early_data_context_mismatch], tracer.values.grep(TLS::Trace::EarlyDataRejected).map(&:reason)
-    refute_includes client.transmits(now: LATER + 1).map { |t| QUIC::Wire::Packet.parse(t.payload, dcid_length: 8).header.type }, :zero_rtt
+    refute_includes client.transmits(now: LATER + 1).map { |t| QUIC::Wire::Packet.parse(t.payload, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.type }, :zero_rtt
+  end
+
+  # A server that rejects 0-RTT may allow less than the session remembers:
+  # the client then keeps to the server's limits.
+  def test_the_limits_after_a_rejection_are_the_servers
+    client = client(session:, early_data: true)
+    client.stream_write(client.open_stream, "early", fin: true)
+    exchange(client, server(app_early_data_context: "other".b, config: QUIC::Config.new(initial_max_data: 1000)), now: LATER)
+    assert_equal :rejected, client.zero_rtt_state
+    client.acknowledge_zero_rtt_rejection
+    assert_equal 1000, client.stream_write(client.open_stream, "x".b * 100_000, fin: false)
   end
 end

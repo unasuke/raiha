@@ -57,6 +57,7 @@ module Raiha::QUIC
     KEY_UPDATE_ERROR: Integer
     AEAD_LIMIT_REACHED: Integer
     NO_VIABLE_PATH: Integer
+    VERSION_NEGOTIATION_ERROR: Integer
     CRYPTO_ERROR_BASE: Integer
 
     def self.crypto_error: (Integer alert_code) -> Integer
@@ -172,10 +173,10 @@ module Raiha::QUIC
     end
 
     class NewToken < Data
-      attr_reader token: String
+      attr_reader token: Token
 
-      def self.new: (token: String) -> instance
-                  | (String token) -> instance
+      def self.new: (token: Token) -> instance
+                  | (Token token) -> instance
     end
 
     class TLSEvent < Data
