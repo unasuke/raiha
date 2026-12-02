@@ -237,6 +237,13 @@ module Raiha::QUIC
       @ecn_state, @ecn_testing_sent, @ecn_testing_lost = ecn
     end
 
+    # ECN is tested on the path again from the start, as for a new
+    # connection (RFC 9000 "ECN Validation").
+    def test_ecn_again
+      @ecn_state = ecn_family? ? :testing : :failed
+      @ecn_testing_sent = @ecn_testing_lost = 0
+    end
+
     # A new RTT estimator, congestion controller, pacer and rate meter.
     private def start_learning
       @rtt = Recovery::RttEstimator.new

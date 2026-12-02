@@ -51,6 +51,11 @@ module Raiha::QUIC
     # Negotiation Requirements").
     def learn(version) = with(negotiated: version)
 
+    # A client reacts to a Version Negotiation packet with a new attempt in
+    # `version` (RFC 9368 "Incompatible Version Negotiation"), offering
+    # again; the Original Version stays that of the first attempt.
+    def react(version, random:) = Negotiation.client(versions:, chosen: version, random:).with(original:, reacted: true)
+
     # The version information this end sends: a client's Chosen Version is
     # the one its attempt started in, a server's the Negotiated Version.
     def information

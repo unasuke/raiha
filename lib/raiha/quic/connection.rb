@@ -125,10 +125,14 @@ module Raiha::QUIC
         token = nil
       end
       zero_rtt = early_data && !session.nil?
+      first = version
       new(role: :client, config:, now:, time:, remote:, tracer:, random: keyring.random, version:, source_connection_id:, token: token&.value,
-        session:, issuer:, peers:) do |connection, parameters|
+        session:, issuer:, peers:) do |connection, parameters, attempt|
+        # An attempt after Version Negotiation is in another version than
+        # the session's, and resumes nothing.
+        resumed = session if attempt == first
         TLSBinding.client(connection:, config: tls_config, keyring:, server_name:, transport_parameters: parameters, time:, tracer:, keylog:,
-          session: session&.tls, early_data: zero_rtt)
+          session: resumed&.tls, early_data: zero_rtt && !resumed.nil?)
       end
     end
 
@@ -596,8 +600,15 @@ module Raiha::QUIC
     # stream. What to send again is the application's.
     def zero_rtt_rejected(reason)
       return unless @zero_rtt_state == :pending
-      @zero_rtt_state = :rejected
       @recovery.on_zero_rtt_rejected(now: @now)
+      roll_back_zero_rtt(reason)
+    end
+
+    # 0-RTT went for nothing, for `reason`: the streams this client opened
+    # are gone and their IDs start over, the DATAGRAMs waiting are dropped,
+    # and Event::ZeroRttRejected says so.
+    private def roll_back_zero_rtt(reason)
+      @zero_rtt_state = :rejected
       @streams.roll_back_own_streams
       @datagrams.drop_queued
       @protection.discard(:zero_rtt)
@@ -786,24 +797,56 @@ module Raiha::QUIC
       dropped(:invalid, datagram.bytesize - offset, now)
     end
 
-    # RFC 9000 "Handling Version Negotiation Packets": a client of version 1
-    # alone abandons the connection, sending nothing, on a Version
-    # Negotiation that does not list its version, before it has taken any
-    # other packet; one that echoes its connection IDs, as the server's has
-    # to (RFC 9000 "Version Negotiation Packet"). Any other is dropped. Nil,
-    # as the packet fills the datagram.
+    # RFC 9000 "Handling Version Negotiation Packets": a client takes a
+    # Version Negotiation before it has taken any other packet, one that
+    # echoes its connection IDs, as the server's has to (RFC 9000 "Version
+    # Negotiation Packet"). RFC 9368 "Version Downgrade Prevention" has it
+    # ignore one that lists the version it first started in, and any after
+    # it reacted to one. It starts a new attempt in the first of its versions
+    # the packet lists (RFC 9368 "Incompatible Version Negotiation"), or
+    # abandons the connection, sending nothing, when it lists none. Any
+    # other is dropped. Nil, as the packet fills the datagram.
     private def take_version_negotiation(packet, length, now)
-      unless @role == :client && @peer_source_connection_id.nil? && @retry_source_connection_id.nil? &&
+      unless @role == :client && @peer_source_connection_id.nil? && @retry_source_connection_id.nil? && !@negotiation.reacted &&
           packet.dcid == @source_connection_id && packet.scid == @original_destination_connection_id &&
           !packet.versions.include?(@negotiation.original.number)
         return dropped(:general, length, now)
       end
+      version = @config.versions.find { |candidate| packet.versions.include?(candidate.number) }
+      return start_over_after_version_negotiation(version, now) if version
       reason = "the server takes none of the versions offered, but #{packet.versions.map { |version| format("0x%08x", version) }.join(", ")}"
       error = ConnectionError.new(code: ErrorCode::CONNECTION_REFUSED, frame_type: 0, reason:, application: false)
       @state = :closed
       @close_error = error
       @binding&.discard
       @events << Event::Closed.new(error:, by_peer: true)
+      nil
+    end
+
+    # A new attempt in `version`, in the same connection (RFC 9368
+    # "Connections and Version Negotiation"): what the first attempt sent
+    # is thrown away, 0-RTT rolled back, and TLS starts again with a new
+    # ClientHello, which negotiates ALPN again (RFC 9368 "Application-Layer
+    # Protocol Considerations"), to a new first Destination Connection ID
+    # under new keys. Neither the session nor the token goes, as they are
+    # of the first attempt's version (RFC 9369 "TLS Resumption and
+    # NEW_TOKEN Tokens"). The Source Connection ID stays, which the
+    # Endpoint finds the connection by. Nil, as the packet fills the
+    # datagram.
+    private def start_over_after_version_negotiation(version, now)
+      roll_back_zero_rtt(:version_negotiation) if @zero_rtt_state == :pending
+      @recovery.start_over(now:)
+      @path.test_ecn_again
+      @binding&.discard
+      @negotiation = @negotiation.react(version, random: @random)
+      @protection = PacketProtection.new(role: @role) { |phase| keys_updated(phase) }
+      @kept = KeptPackets.new
+      @probe_datagrams = 0
+      @probed_spaces = []
+      @token = Wire::EMPTY
+      @session = nil
+      restart_idle(now)
+      start_attempt(now)
       nil
     end
 

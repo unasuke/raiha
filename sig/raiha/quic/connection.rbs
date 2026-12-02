@@ -179,6 +179,8 @@ module Raiha::QUIC
     private def first_initial_keys: (Wire::header header) -> Crypto::Keys?
     private def learn_version: (Wire::header header, Array[Wire::Frame::t] frames) -> void
     private def start_attempt: (Float now) -> void
+    private def start_over_after_version_negotiation: (Version version, Float now) -> nil
+    private def roll_back_zero_rtt: (Symbol reason) -> void
     private def server_negotiation: (Version original, Version negotiated) -> Negotiation
     private def accept_first_initial: (Wire::LongHeader header, address from, address? to) -> void
     private def adopt_peer_connection_id: (Wire::LongHeader header, Float now) -> void
