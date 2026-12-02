@@ -28,6 +28,18 @@ class RaihaQUICRecoveryStartOverTest < Minitest::Test
     assert_in_delta 0.02, recovery.path.rtt.smoothed_rtt
   end
 
+  # The new attempt's peer counts only the ECT(0) packets of the new
+  # attempt: more is a failed ECN validation (RFC 9000 "ECN Validation").
+  def test_ecn_counts_start_over
+    recovery = recovery(role: :client)
+    3.times { |i| send_packet(recovery, :initial, now: i * 0.01) }
+    recovery.start_over(now: 0.1)
+    number = send_packet(recovery, :initial, now: 0.1)
+    ecn = QUIC::Wire::Frame::Ack::ECNCounts.new(ect0: 4, ect1: 0, ce: 0)
+    recovery.on_ack_received(packet_type: :initial, ack: QUIC::Wire::Frame::Ack.new(ranges: [number..number], delay: 0.0, ecn:), now: 0.2)
+    assert_equal :failed, recovery.path.ecn_state
+  end
+
   def test_no_sample_after_a_pto
     recovery = recovery(role: :client)
     send_packet(recovery, :initial, now: 0.0)
