@@ -1,0 +1,34 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      ruby:
+        patterns:
+          - "*"
+  - package-ecosystem: gomod
+    directory: /test/support/quicgo
+    schedule:
+      interval: monthly
+    groups:
+      go:
+        patterns:
+          - "*"
+  - package-ecosystem: docker
+    directory: /interop
+    schedule:
+      interval: monthly
+    groups:
+      interop:
+        patterns:
+          - "*"
