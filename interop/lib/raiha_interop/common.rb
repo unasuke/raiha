@@ -23,10 +23,12 @@ module RaihaInterop
 
     def mono = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-    # The QUIC Config of a connection, with the startup RAIHA_STARTUP names.
-    def quic_config
+    # The QUIC Config of a connection, with the startup RAIHA_STARTUP names,
+    # in `versions`: version 1 alone unless told, as the runner checks that
+    # every packet of a testcase but v2 is of version 1.
+    def quic_config(versions: [QUIC::Version::V1])
       name = @env["RAIHA_STARTUP"] || ""
-      QUIC::Config.new(startup: STARTUPS.fetch(name) { raise ArgumentError, "unknown RAIHA_STARTUP #{name.inspect}" })
+      QUIC::Config.new(versions:, startup: STARTUPS.fetch(name) { raise ArgumentError, "unknown RAIHA_STARTUP #{name.inspect}" })
     end
 
     # The protocol offered and taken with ALPN.
