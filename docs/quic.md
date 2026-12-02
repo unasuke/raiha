@@ -243,7 +243,7 @@ A connection is in one of the `versions` of its `Raiha::QUIC::Config`: version 1
 
 The versions are negotiated as RFC 9368 describes, with nothing for you to do:
 
-- Compatible negotiation: a client offers the versions of its config in the `version_information` transport parameter, and a server switches the connection to the first of its own `versions` that the client offers, within the handshake.
+- Compatible negotiation: a client offers the versions of its config in the `version_information` transport parameter, and a server switches the connection to the first of its own `versions` that the client offers and its `deployed_versions` holds, within the handshake.
 - Incompatible negotiation: a server's endpoint answers an Initial of a version it does not take with a Version Negotiation packet (`Route::Respond`), listing `offered_versions`. The client starts again, in the same `Connection`, in the first of its `versions` that the packet lists. 0-RTT sent before is rejected (`Event::ZeroRttRejected` with reason `:version_negotiation`), and the new attempt neither resumes nor carries a token.
 - Each end checks the version information of the other, and closes with `VERSION_NEGOTIATION_ERROR` when it shows that an attacker forced a version on the connection.
 

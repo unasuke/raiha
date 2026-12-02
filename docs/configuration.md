@@ -154,7 +154,7 @@ These are sent to the peer, named as RFC 9000 names them.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `versions` | `[QUIC::Version::V2, QUIC::Version::V1]` | The QUIC versions spoken, in order of preference: a client starts in the first, and a server chooses for each client the first of them the client offers. Versions 1 and 2 (RFC 9369) are supported. See [Versions](#versions). |
+| `versions` | `[QUIC::Version::V2, QUIC::Version::V1]` | The QUIC versions spoken, in order of preference: a client starts in the first, and a server switches each client to the first of them that the client offers and `deployed_versions` holds. Versions 1 and 2 (RFC 9369) are supported. See [Versions](#versions). |
 | `offered_versions` | `nil` | Server only: the versions a Version Negotiation packet lists, some of `versions`. `nil` lists `versions`. |
 | `deployed_versions` | `nil` | Server only: the versions every server of the deployment supports, some of `offered_versions`. The server switches clients only to these, and tells clients of them. `nil` means `offered_versions`. |
 | `connection_id_length` | `8` | Bytes of the connection IDs this end issues, 0 to 20. |
@@ -187,7 +187,7 @@ For example, raising `initial_max_data` alone to 32 MiB raises `ArgumentError` (
 
 ### Versions
 
-A client starts in the first of `versions`, and offers the others that are compatible with it in its `version_information` transport parameter (RFC 9368). Versions 1 and 2 are compatible with each other. A server takes a client in any of `versions`, and switches it, within the handshake, to the first of its `versions` that the client offers. A client whose version the server does not take gets a Version Negotiation packet, and starts again in the first of its `versions` that the packet lists. [quic.md](quic.md#versions) tells what a connection does on the way.
+A client starts in the first of `versions`, and offers the others that are compatible with it in its `version_information` transport parameter (RFC 9368). Versions 1 and 2 are compatible with each other. A server takes a client in any of `versions`, and switches it, within the handshake, to the first of its `versions` that the client offers and `deployed_versions` holds, which by default is all of them. A client whose version the server does not take gets a Version Negotiation packet, and starts again in the first of its `versions` that the packet lists. [quic.md](quic.md#versions) tells what a connection does on the way.
 
 With the default, a client starts in version 2. A server of version 1 alone that answers with a Version Negotiation packet costs it a round trip. Some servers do not answer: quiche's example server, quiche-server, reads the packet type of a version 2 Initial as version 1's and drops it, so a client with the default never connects to it. A client that has to reach such servers can start in version 1 and offer version 2, which a server of both versions switches it to:
 
@@ -198,7 +198,7 @@ Raiha::QUIC::Config.new(versions: [Raiha::QUIC::Version::V1, Raiha::QUIC::Versio
 The servers behind one address may not all have the same versions while you add or remove one, and a client that is told of a version a server cannot take fails to connect (RFC 9368 "Server Deployments of QUIC"). Add a version in three steps, each given to every server before the next. Between steps, wait as long as a packet may live in the network (the MSL; a minute is enough):
 
 ```ruby
-# 1. Every server takes version 2, and neither lists nor chooses it.
+# 1. Every server takes a client that starts in version 2, and neither lists version 2 nor switches clients to it.
 Raiha::QUIC::Config.new(versions: [Raiha::QUIC::Version::V2, Raiha::QUIC::Version::V1], offered_versions: [Raiha::QUIC::Version::V1])
 # 2. Version Negotiation packets list it too.
 Raiha::QUIC::Config.new(versions: [Raiha::QUIC::Version::V2, Raiha::QUIC::Version::V1], deployed_versions: [Raiha::QUIC::Version::V1])
