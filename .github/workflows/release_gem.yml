@@ -1,0 +1,45 @@
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    # By owner rather than by name, so that the job keeps running if the
+    # repository is renamed; forks skip it either way.
+    if: github.repository_owner == 'unasuke'
+    runs-on: ubuntu-latest
+
+    environment:
+      name: rubygems.org
+      url: https://rubygems.org/gems/raiha
+
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: ruby
+
+      # Deliberately without bundler-cache, which installs into ./vendor/bundle.
+      # vendor/ is not gitignored, so the untracked tree would trip
+      # release:guard_clean further down; BUNDLE_FROZEN keeps this install from
+      # rewriting Gemfile.lock, which would trip it too.
+      - run: BUNDLE_FROZEN=true bundle install
+
+      # Tags from lib/raiha/version.rb, pushes the gem. raiha is pure Ruby, so
+      # there is no extension to compile before the trusted publishing API key
+      # is issued, and no platform gem to push alongside it.
+      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
+
+      - run: |
+          tag_name="$(git describe --tags --abbrev=0)"
+          gh release create "${tag_name}" --verify-tag --generate-notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
