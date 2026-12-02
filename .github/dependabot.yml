@@ -16,3 +16,19 @@ updates:
       ruby:
         patterns:
           - "*"
+  - package-ecosystem: gomod
+    directory: /test/support/quicgo
+    schedule:
+      interval: monthly
+    groups:
+      go:
+        patterns:
+          - "*"
+  - package-ecosystem: docker
+    directory: /interop
+    schedule:
+      interval: monthly
+    groups:
+      interop:
+        patterns:
+          - "*"
