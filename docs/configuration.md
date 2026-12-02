@@ -154,7 +154,7 @@ These are sent to the peer, named as RFC 9000 names them.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `versions` | `[QUIC::Version::V1]` | The QUIC versions spoken. Only version 1 is supported. |
+| `versions` | `[QUIC::Version::V2, QUIC::Version::V1]` | The QUIC versions spoken, in order of preference: a client starts in the first, and a server chooses for each client the first of them the client offers. Versions 1 and 2 (RFC 9369) are supported. |
 | `connection_id_length` | `8` | Bytes of the connection IDs this end issues, 0 to 20. |
 | `initial_max_datagram_size` | `1200` | The datagram size before a path is probed. At least 1200. |
 | `enable_pmtud` | `true` | Probe each path for larger datagrams (RFC 8899). |

@@ -104,7 +104,7 @@ module Raiha::QUIC
       initial_max_streams_bidi: 100, initial_max_streams_uni: 100,
       max_ack_delay: 0.025, ack_delay_exponent: 3, active_connection_id_limit: 8, disable_active_migration: false,
       max_datagram_frame_size: nil,
-      versions: [Version::V1], offered_versions: nil, deployed_versions: nil, connection_id_length: 8, initial_max_datagram_size: 1200, enable_pmtud: true,
+      versions: [Version::V2, Version::V1], offered_versions: nil, deployed_versions: nil, connection_id_length: 8, initial_max_datagram_size: 1200, enable_pmtud: true,
       max_stream_receive_window: 6 * 1024 * 1024, max_receive_window: 15 * 1024 * 1024, max_send_buffer: 15 * 1024 * 1024,
       congestion_control: DEFAULT_CONGESTION_CONTROL, initial_window: DEFAULT_INITIAL_WINDOW, startup: nil, pacing_granularity: 0.001,
       max_transmit_size: nil, fast_convergence: true, beta_ecn: nil, retry_token_key: nil, stateless_reset_key: nil,
