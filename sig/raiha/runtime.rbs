@@ -846,6 +846,8 @@ module Raiha::Runtime
 
       def responded?: () -> bool
 
+      def connection: () -> Connection
+
       def respond: (Integer status, ?Array[[String, String]] headers, ?String? body) -> void
                  | (Integer status, ?Array[[String, String]] headers) { (ResponseBody body) -> void } -> void
 
@@ -869,8 +871,30 @@ module Raiha::Runtime
       def reconfigure: (tls_config: Raiha::TLS::Config, keyring: Raiha::TLS::Keyring) -> nil
     end
 
+    class Connection
+      attr_reader key: String
+
+      @session: Session?
+      @qlog_trace: Qlog::Trace?
+      @info: Hash[Symbol, String | Integer]
+
+      def initialize: (Session session) -> void
+
+      def flush_qlog: () -> nil
+
+      def qlog_path: () -> String?
+
+      def info: () -> Hash[Symbol, String | Integer]
+
+      def over!: () -> void
+
+      private def describe: (Session session) -> Hash[Symbol, String | Integer]
+    end
+
     class Serving
       LAST_REQUEST: Integer
+
+      attr_reader connection: Connection
 
       @session: Session
       @fibers: Hash[Integer, Fiber?]

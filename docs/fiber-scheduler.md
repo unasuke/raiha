@@ -89,6 +89,7 @@ The block is called once per request, in a fiber of its own, with a `Runtime::HT
 | `stream_id` | The QUIC stream of the request. |
 | `early_data?` | Whether the request may be a replay. See [Early data](#early-data-0-rtt). |
 | `responded?` | Whether `respond` has been called. |
+| `connection` | The connection the request came on (below). |
 
 The body is read as it comes:
 
@@ -116,6 +117,27 @@ server.run do |request|
   else
     request.respond(404, [], "not found\n")
   end
+end
+```
+
+#### The connection
+
+`request.connection` is a `Runtime::HTTP3::Connection`, the same object for every request of one connection. It gives the application what it may know of the connection, and nothing that would let it act on the connection itself:
+
+| Method | Value |
+| --- | --- |
+| `key` | A String of 32 hex digits, random, that tells this connection from the others of the process. Use it as a Hash key. It is not a connection ID or anything else seen on the wire. |
+| `info` | A new Hash each time: `:alpn` (`"h3"`), `:quic_version` (an Integer, such as `0x00000001`), `:cipher_suite` (the IANA name, such as `"TLS_AES_128_GCM_SHA256"`) and `:remote_address`, the peer on the current path (`"203.0.113.5:54321"`, or `"[2001:db8::1]:54321"` for IPv6). |
+| `flush_qlog` | Writes the connection's qlog so far to its file and flushes it, then returns `nil`. Without `qlog_dir`, or once the connection is over, it does nothing. See [qlog.md](qlog.md). |
+| `qlog_path` | The absolute path of the connection's qlog file, or `nil` without `qlog_dir` or once the trace has been dropped. The file may not exist, if nothing has been written yet or it has been deleted. |
+
+When the connection is over, the handle lets the connection go: keeping it after the request costs no more than its `info`, as it was then, and the qlog's trace. `key`, `info` and `qlog_path` keep answering, and `flush_qlog` does nothing.
+
+```ruby
+server.run do |request|
+  connection = request.connection
+  connection.flush_qlog
+  request.respond(200, [["content-type", "text/plain"]], "#{connection.info[:remote_address]}: #{connection.qlog_path}\n")
 end
 ```
 

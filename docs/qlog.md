@@ -39,6 +39,8 @@ The directory is listed once, when the server or client is made; after that it c
 
 Traces are written to memory first, since a call into the protocol core never waits on I/O, and go to their files after each turn of the runtime's driver.
 
+To read the qlog of a connection of `Raiha::Runtime::HTTP3::Server` while it goes on, call `request.connection.flush_qlog` and read the file at `request.connection.qlog_path` (see [fiber-scheduler.md](fiber-scheduler.md#the-connection)). The flush writes what the trace holds and flushes Ruby's buffer, from the request's fiber, one writer at a time with the driver. Events of the turn in progress, such as the packets it is about to send, are not in it yet.
+
 ## What is in a trace
 
 Each file is a JSON Text Sequence (RFC 7464): records separated by the byte `0x1e`, each followed by a line feed. The first record is the header:
