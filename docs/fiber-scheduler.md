@@ -586,7 +586,6 @@ The server's side of this, ticket keys and 0-RTT, is set in its `TLS::Config`; s
 | `tickets`, `tokens` | At a client, the session tickets and NEW_TOKEN tokens the server sent. |
 | `server_name`, `resumed` | At a client, the server's name and the ticket given to `connect`. |
 | `connection` | The underlying `QUIC::Connection`, for what the session does not wrap. |
-| `qlog_trace` | At a server with `qlog_dir`, the connection's `Runtime::Qlog::Trace`: `flush` writes the qlog so far to its file and flushes it, and `path` is the file's absolute path, `nil` once the trace has been dropped. `nil` at a client or without `qlog_dir`. |
 
 Once the connection has closed, a call that waits raises `Raiha::QUIC::ClosedError`, whose message gives the close reason. There are two exceptions: `accept_stream` returns `nil` instead, and a read still returns the data that arrived before the close. If the runtime itself stops, a waiting call raises whatever failed in it.
 

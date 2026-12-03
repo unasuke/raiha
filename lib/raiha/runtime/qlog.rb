@@ -155,7 +155,7 @@ module Raiha::Runtime
     # flushed when asked, and its path, nil once the trace is dropped. It
     # gives nothing else of the Qlog or the Pending, whose other methods
     # are the driver's.
-    class Trace
+    class Trace # :nodoc:
       def initialize(qlog, pending)
         @qlog = qlog
         @pending = pending
