@@ -23,7 +23,8 @@ module Raiha::Runtime
   # whoever can write to the directory could put a FIFO or a symbolic link
   # there under that name first. Files are opened without following links
   # and without waiting, and used only when they are regular files; a trace
-  # whose file cannot be had so is dropped.
+  # whose file cannot be had so is dropped, and so is one whose file cannot
+  # be written, the disk full, say, rather than stop the driver.
   class Qlog
     BUDGET = 1024 * 1024 * 1024
     MAX_FILES = 4096
@@ -43,6 +44,8 @@ module Raiha::Runtime
         @over = false
         @size = 0
         @dropped = false
+        # The file has been closed for good, the connection over.
+        @done = false
       end
 
       def write(*strings)
@@ -65,6 +68,26 @@ module Raiha::Runtime
         put(data, over)
       end
 
+      # Puts what is pending in the file and has it leave Ruby's buffer,
+      # for whoever reads the file while the connection goes on; nothing
+      # once the connection is over, as its file is closed or about to be,
+      # or once the trace is dropped. A flush that fails drops the trace
+      # as a write that fails does.
+      def flush_now
+        return if @over || @dropped
+        data, over = take
+        put(data, over)
+        file = @file or return
+        begin
+          file.flush
+        rescue SystemCallError
+          drop
+        end
+      end
+
+      # The path, unless the trace is dropped and its file not its own.
+      def kept_path = (@path unless @dropped)
+
       # What the tracer has written since, and whether the connection was
       # over by then: for `put`, which may come later, so that the file is
       # written outside the lock the tracer writes under.
@@ -77,21 +100,30 @@ module Raiha::Runtime
       # Puts `data` of `take` in the file, opened the first time; whether
       # the file is done with, closed once the connection was `over`. The
       # write may yield, so what the tracer writes meanwhile is kept for the
-      # next take.
+      # next take. A write or a close that fails, the disk full, say, drops
+      # the trace as a file that cannot be opened does: what was written is
+      # left as it is.
       def put(data, over)
         unless data.empty?
           file = (@file ||= open_locked)
-          file&.write(data)
+          begin
+            file&.write(data)
+          rescue SystemCallError
+            drop
+          end
         end
         return false unless over
-        @file&.close
+        close
+        @done = true
         true
       end
 
       # The file, a regular one held under an exclusive lock while the trace
-      # writes it; nil, and the trace dropped, when it cannot be had so.
+      # writes it; nil, and the trace dropped, when it cannot be had so. A
+      # file closed once the connection was over is not opened again, lest
+      # one rotation took away be made anew.
       private def open_locked
-        return nil if @dropped
+        return nil if @dropped || @done
         flags = File::WRONLY | File::APPEND | File::CREAT | File::NOFOLLOW | File::NONBLOCK
         # A trace has what the peers said, which is no one else's to read.
         file = File.open(@path, flags, 0o600)
@@ -103,6 +135,35 @@ module Raiha::Runtime
         @dropped = true
         nil
       end
+
+      # Writes no more: the file is closed and not opened again.
+      private def drop
+        @dropped = true
+        close
+      end
+
+      private def close
+        file = @file or return
+        @file = nil
+        file.close
+      rescue SystemCallError
+        @dropped = true
+      end
+    end
+
+    # The trace of one connection as the runtime hands it on: its file,
+    # flushed when asked, and its path, nil once the trace is dropped. It
+    # gives nothing else of the Qlog or the Pending, whose other methods
+    # are the driver's.
+    class Trace # :nodoc:
+      def initialize(qlog, pending)
+        @qlog = qlog
+        @pending = pending
+      end
+
+      def flush = @qlog.flush_trace(@pending)
+
+      def path = @pending.kept_path
     end
 
     # The budget of the traces of the current Ractor.
@@ -112,13 +173,19 @@ module Raiha::Runtime
 
     attr_reader :budget
 
+    # A relative `dir` is of the working directory now, so that the paths
+    # of the traces stay right when it changes later.
     def initialize(dir, budget: Qlog.budget, max_bytes: BUDGET, max_files: MAX_FILES)
-      FileUtils.mkdir_p(dir)
-      @dir = dir
+      @dir = File.expand_path(dir)
+      FileUtils.mkdir_p(@dir)
       @budget = budget
       @max_bytes = max_bytes
       @max_files = max_files
       @pending = [] #: Array[Pending]
+      # One writer of the files at a time: a write may yield to another
+      # fiber, which would otherwise put what it took before what is being
+      # written.
+      @writing = Thread::Mutex.new
       # The files no trace writes to, oldest first, with their sizes.
       @closed = files_by_age
     end
@@ -139,7 +206,15 @@ module Raiha::Runtime
     # Puts what the traces have written in their files, and lets go those
     # whose connections are over.
     def flush
-      retire(put(take))
+      @writing.synchronize { retire(put(take)) }
+    end
+
+    # Puts what `pending` has written in its file and flushes it, as
+    # Pending#flush_now, one writer at a time with `flush`, from whichever
+    # fiber asks.
+    def flush_trace(pending)
+      @writing.synchronize { pending.flush_now }
+      nil
     end
 
     # What each trace has written since, as Pending#take has it: for `put`,

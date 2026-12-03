@@ -89,6 +89,7 @@ The block is called once per request, in a fiber of its own, with a `Runtime::HT
 | `stream_id` | The QUIC stream of the request. |
 | `early_data?` | Whether the request may be a replay. See [Early data](#early-data-0-rtt). |
 | `responded?` | Whether `respond` has been called. |
+| `connection` | The connection the request came on (below). |
 
 The body is read as it comes:
 
@@ -116,6 +117,27 @@ server.run do |request|
   else
     request.respond(404, [], "not found\n")
   end
+end
+```
+
+#### The connection
+
+`request.connection` is a `Runtime::HTTP3::Connection`, the same object for every request of one connection. It gives the application what it may know of the connection, and nothing that would let it act on the connection itself:
+
+| Method | Value |
+| --- | --- |
+| `key` | A String of 32 hex digits, random, that tells this connection from the others of the process. Use it as a Hash key. It is not a connection ID or anything else seen on the wire. |
+| `info` | A new Hash each time: `:alpn` (`"h3"`), `:quic_version` (an Integer, such as `0x00000001`), `:cipher_suite` (the IANA name, such as `"TLS_AES_128_GCM_SHA256"`) and `:remote_address`, the peer on the current path (`"203.0.113.5:54321"`, or `"[2001:db8::1]:54321"` for IPv6). |
+| `flush_qlog` | Writes the connection's qlog so far to its file and flushes it, then returns `nil`. Without `qlog_dir`, once the connection has closed (the server then closes the file itself after its next turn), or once the trace has been dropped, it does nothing. See [qlog.md](qlog.md). |
+| `qlog_path` | The absolute path of the connection's qlog file, or `nil` without `qlog_dir` or once the trace has been dropped. The file may not exist, if nothing has been written yet or it has been deleted. |
+
+When the HTTP/3 of the connection is over (the connection has closed, or the server has stopped and its requests are done), the handle lets the connection go: an application that keeps it keeps `info` as it was then, and the qlog's trace, which refers to the server's qlog writer but not to the connection. `key` and `info` keep answering the same. `flush_qlog` and `qlog_path` keep following the trace: until the connection has closed, `flush_qlog` still writes, and `qlog_path` turns `nil` if the trace is dropped later.
+
+```ruby
+server.run do |request|
+  connection = request.connection
+  connection.flush_qlog
+  request.respond(200, [["content-type", "text/plain"]], "#{connection.info[:remote_address]}: #{connection.qlog_path}\n")
 end
 ```
 
@@ -195,6 +217,7 @@ What the adapter does:
 - A request whose scheme is not `http` or `https` is answered with 400.
 - For an Extended CONNECT, `rack.protocol` is `[protocol]`.
 - `env["raiha.request"]` is the `Runtime::HTTP3::Request`, for the trailers, `early_data?`, `priority=` and the rest.
+- `env["raiha.connection"]` is the handle of the connection the request came on, `request.connection`: the same object for every request of a connection. It answers `key`, `info`, `flush_qlog` and `qlog_path` ([The connection](#the-connection)). Its values stay after the connection is over, and keeping the handle does not keep the connection.
 
 A streaming body, echoing the request:
 

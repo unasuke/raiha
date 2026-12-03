@@ -18,10 +18,12 @@ The servers of `Raiha::Runtime::Workers` are made in the block each worker runs,
 
 ### File names
 
+The files go in `qlog_dir` as an absolute path: a relative one is taken of the working directory when the server or client is made, and a later `Dir.chdir` does not move them.
+
 - A server's trace is `<connection ID>_server.sqlog`, named by the Destination Connection ID the client first chose, in hex.
 - A client's trace is `<time>_client.sqlog`, named by the UTC time the connection was tried, as `%Y%m%dT%H%M%S.%6N` (for example `20261116T112340.256879_client.sqlog`). Each address `Client.connect` tries has a trace of its own.
 
-Files are created readable by their owner only (mode 0600), as they hold what the peers said. A file is opened without following symbolic links and used only when it is a regular file, and it is held under an exclusive `flock` while its trace writes; a trace whose file cannot be had so is dropped.
+Files are created readable by their owner only (mode 0600), as they hold what the peers said. A file is opened without following symbolic links and used only when it is a regular file, and it is held under an exclusive `flock` while its trace writes; a trace whose file cannot be had so is dropped. So is a trace whose file cannot be written, the disk full, say: its file is closed with what was written so far, and the server or client goes on.
 
 ### Limits
 
@@ -36,6 +38,8 @@ A busy server must not fill its disk with qlog, so the runtime bounds what it wr
 The directory is listed once, when the server or client is made; after that it counts only the files it has closed itself. A file another process holds the lock of is neither deleted nor counted.
 
 Traces are written to memory first, since a call into the protocol core never waits on I/O, and go to their files after each turn of the runtime's driver.
+
+To read the qlog of a connection of `Raiha::Runtime::HTTP3::Server` while it goes on, call `request.connection.flush_qlog` and read the file at `request.connection.qlog_path` (see [fiber-scheduler.md](fiber-scheduler.md#the-connection)). The flush writes what the trace holds and flushes Ruby's buffer, from the request's fiber, one writer at a time with the driver. Events of the turn in progress, such as the packets it is about to send, are not in it yet.
 
 ## What is in a trace
 

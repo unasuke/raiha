@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "securerandom"
 require_relative "http3"
 
 module Raiha::Runtime
@@ -87,6 +88,10 @@ module Raiha::Runtime
 
       def responded? = @responded
 
+      # The handle of the connection the request came on, the same for each
+      # request of it.
+      def connection = @server.connection
+
       # Answers with `status`, `headers` and the whole of `body`, written as
       # the stream takes it; with a block, the block writes the body to the
       # ResponseBody it is given, and its trailer fields.
@@ -104,6 +109,90 @@ module Raiha::Runtime
       def priority=(parameters)
         @server.prioritize(@stream_id, urgency: parameters[:urgency], incremental: parameters[:incremental])
       end
+    end
+
+    # The connection a request came on, as the application has it: the
+    # same object for each request of a connection, whatever else of the
+    # connection it does not reach.
+    #
+    # `key` tells the connection from the others of the process, a random
+    # value no one can guess from another's; `info` is what the handshake
+    # came to and the address of the peer on the path now; `flush_qlog`
+    # writes the qlog of the connection so far, which `qlog_path` names.
+    #
+    # Once the HTTP/3 of the connection is over, the handle lets the
+    # connection go, so that an application keeping it keeps no more than
+    # `info` as it was then and the qlog's trace, which refers to the
+    # server's Qlog but not to the connection, and whose file `flush_qlog`
+    # and `qlog_path` go on to follow.
+    class Connection
+      # What a handle reads of its connection: the Session while the HTTP/3
+      # of the connection goes on, `info` as it was once it is over. The
+      # Serving of the connection keeps it and tells it so, which the
+      # handle, the application's, has no way to.
+      class Source
+        def initialize(session)
+          @session = session
+          # What `info` was when the connection was over.
+          @info = {} #: Hash[Symbol, String | Integer]
+        end
+
+        def info
+          session = @session or return @info.dup
+          describe(session)
+        end
+
+        # The HTTP/3 of the connection is over: `info` is kept as it is now,
+        # and the Session let go.
+        def over!
+          session = @session or return
+          @info = describe(session)
+          @session = nil
+        end
+
+        # What the connection came to, "" for what it has not: the server
+        # gives the block a Session once its handshake has completed with
+        # ALPN, on a path to the client's address, so this is for none of
+        # its connections, but `over!` runs where nothing is to be raised.
+        private def describe(session)
+          connection = session.connection
+          handshake = session.handshake
+          remote = connection.path.remote
+          { alpn: handshake&.alpn || "", quic_version: connection.version.number, cipher_suite: (handshake&.cipher_suite).to_s,
+            remote_address: remote ? address(remote) : "" }
+        end
+
+        # "host:port", the host of IPv6 in brackets.
+        private def address(remote)
+          host, port = remote
+          host.include?(":") ? "[#{host}]:#{port}" : "#{host}:#{port}"
+        end
+      end
+
+      attr_reader :key
+
+      def initialize(source, qlog_trace)
+        @source = source
+        @qlog_trace = qlog_trace
+        @key = SecureRandom.hex(16).freeze
+      end
+
+      # Writes the qlog of the connection so far to its file, out of Ruby's
+      # buffer; nothing without a qlog, once the connection has closed, its
+      # file left to the server to close, or once the trace is dropped.
+      def flush_qlog
+        @qlog_trace&.flush
+        nil
+      end
+
+      # The absolute path of the qlog file of the connection; nil without a
+      # qlog, or once its trace is dropped.
+      def qlog_path = @qlog_trace&.path
+
+      # :alpn, :quic_version, :cipher_suite (the IANA name) and
+      # :remote_address ("203.0.113.5:54321", "[2001:db8::1]:54321"), a new
+      # Hash each time.
+      def info = @source.info
     end
 
     # The server of HTTP/3 of the runtime: a Runtime::Server whose
@@ -163,8 +252,13 @@ module Raiha::Runtime
       # to make no more requests.
       LAST_REQUEST = (1 << 62) - 4
 
+      # The handle of the connection its requests give the application.
+      attr_reader :connection
+
       def initialize(session, settings)
         @session = session
+        @source = Connection::Source.new(session)
+        @connection = Connection.new(@source, session.qlog_trace)
         tracer = (quic = session.tracer) && Raiha::HTTP3::Qlog::Tracer.new(quic)
         @http3 = Raiha::HTTP3::Connection.server(settings:, tracer:)
         @binding = Raiha::HTTP3Binding.new(session.connection, @http3)
@@ -189,6 +283,8 @@ module Raiha::Runtime
         end
       rescue Raiha::QUIC::ClosedError
         nil
+      ensure
+        @source.over!
       end
 
       # The Session's protocol: the server is out of time to stop.

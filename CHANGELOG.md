@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `Raiha::Runtime::HTTP3::Request#connection`, the handle of the connection a request came on, the same for each request of it: a random `key`, `info` (ALPN, QUIC version, cipher suite and the peer's address), `flush_qlog` to write the connection's qlog so far, and `qlog_path` ([#20](https://github.com/unasuke/raiha/pull/20))
+- `env["raiha.connection"]` in `Raiha::Runtime::Rack`, the same handle ([#20](https://github.com/unasuke/raiha/pull/20))
+
+### Changed
+
+- The paths of qlog files are absolute: a relative `qlog_dir` is taken of the working directory when the server or client is made ([#20](https://github.com/unasuke/raiha/pull/20))
+
+### Fixed
+
+- A qlog file that cannot be written, as on a full disk, no longer stops the server or client: its trace is dropped ([#20](https://github.com/unasuke/raiha/pull/20))
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

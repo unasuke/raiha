@@ -13,7 +13,9 @@ module Raiha::Runtime
   # `call` (a streaming body) with a stream that reads the request and
   # writes the response. A header value of an Array goes as a field line
   # of each. The trailer fields, the priority and the rest of the request
-  # are in env["raiha.request"]. It depends on no rack gem.
+  # are in env["raiha.request"], and the connection it came on, the same
+  # object for each request of it, in env["raiha.connection"]. It depends
+  # on no rack gem.
   #
   # A header field whose name has an underscore is left out of the env, as
   # it would be taken for the one with a hyphen there (HTTP_X_FORWARDED_FOR
@@ -154,8 +156,8 @@ module Raiha::Runtime
         "REQUEST_METHOD" => request.method, "SCRIPT_NAME" => "", "PATH_INFO" => path || "", "QUERY_STRING" => query || "",
         "SERVER_NAME" => host || "", "SERVER_PORT" => port, "SERVER_PROTOCOL" => "HTTP/3", "HTTP_HOST" => authority,
         "rack.url_scheme" => request.scheme || "https", "rack.input" => Input.new(request.body), "rack.errors" => $stderr,
-        "raiha.request" => request
-      } #: Hash[String, String | Input | IO | HTTP3::Request | Array[String]]
+        "raiha.request" => request, "raiha.connection" => request.connection
+      } #: Hash[String, String | Input | IO | HTTP3::Request | HTTP3::Connection | Array[String]]
       env["rack.protocol"] = [request.protocol] if request.protocol
       request.headers.each do |name, value|
         next if name == "host" || name.include?("_")
