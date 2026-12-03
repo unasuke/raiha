@@ -152,6 +152,42 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A trace whose file cannot be written, the disk full, is dropped rather
+  # than raise into the driver: it writes no more, and what it wrote is
+  # left in its file.
+  def test_a_trace_that_cannot_be_written
+    Dir.mktmpdir do |dir|
+      qlog = Runtime::Qlog.new(dir)
+      _, pending = qlog.trace(:server, "full", tls_config: server_config)
+      pending.write("before")
+      qlog.flush
+      file = pending.instance_variable_get(:@file)
+      file.define_singleton_method(:write) { |*| raise Errno::ENOSPC }
+      pending.write("lost")
+      qlog.flush
+      assert file.closed?
+      pending.write("after")
+      pending.over!
+      qlog.flush
+      assert_empty qlog.instance_variable_get(:@pending)
+      assert File.binread(pending.path).end_with?("before")
+    end
+  end
+
+  # A close that fails, as the last of the buffer cannot be written, drops
+  # the trace as well.
+  def test_a_close_that_fails
+    Dir.mktmpdir do |dir|
+      pending = Runtime::Qlog::Pending.new(File.join(dir, "a.sqlog"))
+      pending.write("a")
+      pending.flush
+      pending.instance_variable_get(:@file).define_singleton_method(:close) { raise Errno::ENOSPC }
+      pending.over!
+      assert pending.flush
+      assert pending.instance_variable_get(:@dropped)
+    end
+  end
+
   # What a trace writes while its file is being written goes in the next
   # flush, and a file is closed once its connection is over.
   def test_pending_writes

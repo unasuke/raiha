@@ -23,7 +23,8 @@ module Raiha::Runtime
   # whoever can write to the directory could put a FIFO or a symbolic link
   # there under that name first. Files are opened without following links
   # and without waiting, and used only when they are regular files; a trace
-  # whose file cannot be had so is dropped.
+  # whose file cannot be had so is dropped, and so is one whose file cannot
+  # be written, the disk full, say, rather than stop the driver.
   class Qlog
     BUDGET = 1024 * 1024 * 1024
     MAX_FILES = 4096
@@ -77,14 +78,20 @@ module Raiha::Runtime
       # Puts `data` of `take` in the file, opened the first time; whether
       # the file is done with, closed once the connection was `over`. The
       # write may yield, so what the tracer writes meanwhile is kept for the
-      # next take.
+      # next take. A write or a close that fails, the disk full, say, drops
+      # the trace as a file that cannot be opened does: what was written is
+      # left as it is.
       def put(data, over)
         unless data.empty?
           file = (@file ||= open_locked)
-          file&.write(data)
+          begin
+            file&.write(data)
+          rescue SystemCallError
+            drop
+          end
         end
         return false unless over
-        @file&.close
+        close
         true
       end
 
@@ -102,6 +109,20 @@ module Raiha::Runtime
       rescue SystemCallError
         @dropped = true
         nil
+      end
+
+      # Writes no more: the file is closed and not opened again.
+      private def drop
+        @dropped = true
+        close
+      end
+
+      private def close
+        file = @file or return
+        @file = nil
+        file.close
+      rescue SystemCallError
+        @dropped = true
       end
     end
 

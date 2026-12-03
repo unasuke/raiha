@@ -605,6 +605,10 @@ module Raiha::Runtime
       def put: (String data, bool over) -> bool
 
       private def open_locked: () -> File?
+
+      private def drop: () -> void
+
+      private def close: () -> void
     end
 
     attr_reader budget: Raiha::QUIC::Qlog::Budget
