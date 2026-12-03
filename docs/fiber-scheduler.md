@@ -128,10 +128,10 @@ end
 | --- | --- |
 | `key` | A String of 32 hex digits, random, that tells this connection from the others of the process. Use it as a Hash key. It is not a connection ID or anything else seen on the wire. |
 | `info` | A new Hash each time: `:alpn` (`"h3"`), `:quic_version` (an Integer, such as `0x00000001`), `:cipher_suite` (the IANA name, such as `"TLS_AES_128_GCM_SHA256"`) and `:remote_address`, the peer on the current path (`"203.0.113.5:54321"`, or `"[2001:db8::1]:54321"` for IPv6). |
-| `flush_qlog` | Writes the connection's qlog so far to its file and flushes it, then returns `nil`. Without `qlog_dir`, or once the connection is over, it does nothing. See [qlog.md](qlog.md). |
+| `flush_qlog` | Writes the connection's qlog so far to its file and flushes it, then returns `nil`. Without `qlog_dir`, once the connection has closed (the server then closes the file itself after its next turn), or once the trace has been dropped, it does nothing. See [qlog.md](qlog.md). |
 | `qlog_path` | The absolute path of the connection's qlog file, or `nil` without `qlog_dir` or once the trace has been dropped. The file may not exist, if nothing has been written yet or it has been deleted. |
 
-When the connection is over, the handle lets the connection go: keeping it after the request costs no more than its `info`, as it was then, and the qlog's trace. `key`, `info` and `qlog_path` keep answering, and `flush_qlog` does nothing.
+When the HTTP/3 of the connection is over (the connection has closed, or the server has stopped and its requests are done), the handle lets the connection go: an application that keeps it keeps `info` as it was then, and the qlog's trace, which refers to the server's qlog writer but not to the connection. `key` and `info` keep answering the same. `flush_qlog` and `qlog_path` keep following the trace: until the connection has closed, `flush_qlog` still writes, and `qlog_path` turns `nil` if the trace is dropped later.
 
 ```ruby
 server.run do |request|
@@ -586,6 +586,7 @@ The server's side of this, ticket keys and 0-RTT, is set in its `TLS::Config`; s
 | `tickets`, `tokens` | At a client, the session tickets and NEW_TOKEN tokens the server sent. |
 | `server_name`, `resumed` | At a client, the server's name and the ticket given to `connect`. |
 | `connection` | The underlying `QUIC::Connection`, for what the session does not wrap. |
+| `qlog_trace` | At a server with `qlog_dir`, the connection's `Runtime::Qlog::Trace`: `flush` writes the qlog so far to its file and flushes it, and `path` is the file's absolute path, `nil` once the trace has been dropped. `nil` at a client or without `qlog_dir`. |
 
 Once the connection has closed, a call that waits raises `Raiha::QUIC::ClosedError`, whose message gives the close reason. There are two exceptions: `accept_stream` returns `nil` instead, and a read still returns the data that arrived before the close. If the runtime itself stops, a waiting call raises whatever failed in it.
 

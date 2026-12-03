@@ -122,7 +122,8 @@ module Raiha::Runtime
     #
     # Once the HTTP/3 of the connection is over, the handle lets the
     # connection go, so that an application keeping it keeps no more than
-    # `info` as it was then, and the qlog's trace, whose file `flush_qlog`
+    # `info` as it was then and the qlog's trace, which refers to the
+    # server's Qlog but not to the connection, and whose file `flush_qlog`
     # and `qlog_path` go on to follow.
     class Connection
       # What a handle reads of its connection: the Session while the HTTP/3
@@ -177,7 +178,8 @@ module Raiha::Runtime
       end
 
       # Writes the qlog of the connection so far to its file, out of Ruby's
-      # buffer; nothing without a qlog, or once the connection is over.
+      # buffer; nothing without a qlog, once the connection has closed, its
+      # file left to the server to close, or once the trace is dropped.
       def flush_qlog
         @qlog_trace&.flush
         nil
