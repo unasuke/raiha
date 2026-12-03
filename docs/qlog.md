@@ -18,6 +18,8 @@ The servers of `Raiha::Runtime::Workers` are made in the block each worker runs,
 
 ### File names
 
+The files go in `qlog_dir` as an absolute path: a relative one is taken of the working directory when the server or client is made, and a later `Dir.chdir` does not move them.
+
 - A server's trace is `<connection ID>_server.sqlog`, named by the Destination Connection ID the client first chose, in hex.
 - A client's trace is `<time>_client.sqlog`, named by the UTC time the connection was tried, as `%Y%m%dT%H%M%S.%6N` (for example `20261116T112340.256879_client.sqlog`). Each address `Client.connect` tries has a trace of its own.
 

@@ -133,9 +133,11 @@ module Raiha::Runtime
 
     attr_reader :budget
 
+    # A relative `dir` is of the working directory now, so that the paths
+    # of the traces stay right when it changes later.
     def initialize(dir, budget: Qlog.budget, max_bytes: BUDGET, max_files: MAX_FILES)
-      FileUtils.mkdir_p(dir)
-      @dir = dir
+      @dir = File.expand_path(dir)
+      FileUtils.mkdir_p(@dir)
       @budget = budget
       @max_bytes = max_bytes
       @max_files = max_files

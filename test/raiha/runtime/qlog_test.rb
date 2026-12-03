@@ -152,6 +152,24 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # The path of a trace is absolute, a relative directory taken of the
+  # working directory when the Qlog is made.
+  def test_an_absolute_path
+    Dir.mktmpdir do |dir|
+      expected = nil
+      qlog = Dir.chdir(dir) do
+        expected = File.join(Dir.pwd, "relative", "a_server.sqlog")
+        Runtime::Qlog.new("relative")
+      end
+      _, pending = qlog.trace(:server, "a", tls_config: server_config)
+      assert_equal expected, pending.path
+      pending.write("x")
+      pending.over!
+      qlog.flush
+      assert File.exist?(File.join(dir, "relative", "a_server.sqlog"))
+    end
+  end
+
   # A trace whose file cannot be written, the disk full, is dropped rather
   # than raise into the driver: it writes no more, and what it wrote is
   # left in its file.
