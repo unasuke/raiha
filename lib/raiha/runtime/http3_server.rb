@@ -125,14 +125,50 @@ module Raiha::Runtime
     # `info` as it was then, and the qlog's trace, whose file `flush_qlog`
     # and `qlog_path` go on to follow.
     class Connection
+      # What a handle reads of its connection: the Session while the HTTP/3
+      # of the connection goes on, `info` as it was once it is over. The
+      # Serving of the connection keeps it and tells it so, which the
+      # handle, the application's, has no way to.
+      class Source
+        def initialize(session)
+          @session = session
+          # What `info` was when the connection was over.
+          @info = {} #: Hash[Symbol, String | Integer]
+        end
+
+        def info
+          session = @session or return @info.dup
+          describe(session)
+        end
+
+        # The HTTP/3 of the connection is over: `info` is kept as it is now,
+        # and the Session let go.
+        def over!
+          session = @session or return
+          @info = describe(session)
+          @session = nil
+        end
+
+        # The server gives the block a Session once its handshake has
+        # completed with ALPN, on a path to the client's address.
+        private def describe(session)
+          connection = session.connection
+          handshake = session.handshake
+          alpn = handshake&.alpn
+          remote = connection.path.remote
+          raise Error::Usage, "the handshake of the connection has not completed" unless handshake && alpn && remote
+          host, port = remote
+          { alpn:, quic_version: connection.version.number, cipher_suite: handshake.cipher_suite.to_s,
+            remote_address: host.include?(":") ? "[#{host}]:#{port}" : "#{host}:#{port}" }
+        end
+      end
+
       attr_reader :key
 
-      def initialize(session)
-        @session = session
-        @qlog_trace = session.qlog_trace
+      def initialize(source, qlog_trace)
+        @source = source
+        @qlog_trace = qlog_trace
         @key = SecureRandom.hex(16).freeze
-        # What `info` was when the connection was over.
-        @info = {} #: Hash[Symbol, String | Integer]
       end
 
       # Writes the qlog of the connection so far to its file, out of Ruby's
@@ -149,31 +185,7 @@ module Raiha::Runtime
       # :alpn, :quic_version, :cipher_suite (the IANA name) and
       # :remote_address ("203.0.113.5:54321", "[2001:db8::1]:54321"), a new
       # Hash each time.
-      def info
-        session = @session or return @info.dup
-        describe(session)
-      end
-
-      # The HTTP/3 of the connection is over: `info` is kept as it is now,
-      # and the Session let go.
-      def over!
-        session = @session or return
-        @info = describe(session)
-        @session = nil
-      end
-
-      # The server gives the block a Session once its handshake has
-      # completed with ALPN, on a path to the client's address.
-      private def describe(session)
-        connection = session.connection
-        handshake = session.handshake
-        alpn = handshake&.alpn
-        remote = connection.path.remote
-        raise Error::Usage, "the handshake of the connection has not completed" unless handshake && alpn && remote
-        host, port = remote
-        { alpn:, quic_version: connection.version.number, cipher_suite: handshake.cipher_suite.to_s,
-          remote_address: host.include?(":") ? "[#{host}]:#{port}" : "#{host}:#{port}" }
-      end
+      def info = @source.info
     end
 
     # The server of HTTP/3 of the runtime: a Runtime::Server whose
@@ -238,7 +250,8 @@ module Raiha::Runtime
 
       def initialize(session, settings)
         @session = session
-        @connection = Connection.new(session)
+        @source = Connection::Source.new(session)
+        @connection = Connection.new(@source, session.qlog_trace)
         tracer = (quic = session.tracer) && Raiha::HTTP3::Qlog::Tracer.new(quic)
         @http3 = Raiha::HTTP3::Connection.server(settings:, tracer:)
         @binding = Raiha::HTTP3Binding.new(session.connection, @http3)
@@ -264,7 +277,7 @@ module Raiha::Runtime
       rescue Raiha::QUIC::ClosedError
         nil
       ensure
-        @connection.over!
+        @source.over!
       end
 
       # The Session's protocol: the server is out of time to stop.

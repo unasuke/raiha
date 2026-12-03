@@ -873,23 +873,31 @@ module Raiha::Runtime
     end
 
     class Connection
+      class Source
+        @session: Session?
+        @info: Hash[Symbol, String | Integer]
+
+        def initialize: (Session session) -> void
+
+        def info: () -> Hash[Symbol, String | Integer]
+
+        def over!: () -> void
+
+        private def describe: (Session session) -> Hash[Symbol, String | Integer]
+      end
+
       attr_reader key: String
 
-      @session: Session?
+      @source: Source
       @qlog_trace: Qlog::Trace?
-      @info: Hash[Symbol, String | Integer]
 
-      def initialize: (Session session) -> void
+      def initialize: (Source source, Qlog::Trace? qlog_trace) -> void
 
       def flush_qlog: () -> nil
 
       def qlog_path: () -> String?
 
       def info: () -> Hash[Symbol, String | Integer]
-
-      def over!: () -> void
-
-      private def describe: (Session session) -> Hash[Symbol, String | Integer]
     end
 
     class Serving
@@ -898,6 +906,7 @@ module Raiha::Runtime
       attr_reader connection: Connection
 
       @session: Session
+      @source: Connection::Source
       @fibers: Hash[Integer, Fiber?]
       @http3: Raiha::HTTP3::Connection
       @binding: Raiha::HTTP3Binding

@@ -60,6 +60,15 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
     end
   end
 
+  # The handle answers what the application may know, and has no way to
+  # let its connection go or to touch it.
+  def test_what_the_handle_answers
+    seen = []
+    Sync { serving(keeping(seen)) { |port| client(port) { |http| http.get("/") } } }
+    handle = seen.fetch(0).first
+    assert_equal %i[flush_qlog info key qlog_path], (handle.public_methods - Object.instance_methods).sort
+  end
+
   # The qlog flushed while the connection goes on reads to its last
   # record, at an absolute path.
   def test_the_qlog_while_the_connection_goes_on
@@ -145,7 +154,7 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
         end
       end
       handle, (key, info, path) = seen.fetch(0)
-      assert_nil handle.instance_variable_get(:@session)
+      assert_nil handle.instance_variable_get(:@source).instance_variable_get(:@session)
       assert_nil handle.flush_qlog
       assert_equal [key, info, path], [handle.key, handle.info, handle.qlog_path]
       assert File.exist?(path)
