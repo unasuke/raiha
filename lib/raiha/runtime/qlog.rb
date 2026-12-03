@@ -44,6 +44,8 @@ module Raiha::Runtime
         @over = false
         @size = 0
         @dropped = false
+        # The file has been closed for good, the connection over.
+        @done = false
       end
 
       def write(*strings)
@@ -112,13 +114,16 @@ module Raiha::Runtime
         end
         return false unless over
         close
+        @done = true
         true
       end
 
       # The file, a regular one held under an exclusive lock while the trace
-      # writes it; nil, and the trace dropped, when it cannot be had so.
+      # writes it; nil, and the trace dropped, when it cannot be had so. A
+      # file closed once the connection was over is not opened again, lest
+      # one rotation took away be made anew.
       private def open_locked
-        return nil if @dropped
+        return nil if @dropped || @done
         flags = File::WRONLY | File::APPEND | File::CREAT | File::NOFOLLOW | File::NONBLOCK
         # A trace has what the peers said, which is no one else's to read.
         file = File.open(@path, flags, 0o600)

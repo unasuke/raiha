@@ -232,6 +232,21 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # What a trace writes after its file was closed, the connection over,
+  # does not open the file again, which rotation may have taken away.
+  def test_no_file_again_once_closed
+    Dir.mktmpdir do |dir|
+      pending = Runtime::Qlog::Pending.new(File.join(dir, "a.sqlog"))
+      pending.write("a")
+      pending.over!
+      assert pending.flush
+      File.delete(pending.path)
+      pending.write("late")
+      pending.flush
+      refute File.exist?(pending.path)
+    end
+  end
+
   # A close that fails, as the last of the buffer cannot be written, drops
   # the trace as well.
   def test_a_close_that_fails

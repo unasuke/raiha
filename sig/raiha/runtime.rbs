@@ -592,6 +592,7 @@ module Raiha::Runtime
       @file: File?
       @over: bool
       @dropped: bool
+      @done: bool
 
       def initialize: (String path) -> void
 
