@@ -217,6 +217,7 @@ What the adapter does:
 - A request whose scheme is not `http` or `https` is answered with 400.
 - For an Extended CONNECT, `rack.protocol` is `[protocol]`.
 - `env["raiha.request"]` is the `Runtime::HTTP3::Request`, for the trailers, `early_data?`, `priority=` and the rest.
+- `env["raiha.connection"]` is the handle of the connection the request came on, `request.connection`: the same object for every request of a connection. It answers `key`, `info`, `flush_qlog` and `qlog_path` ([The connection](#the-connection)). Its values stay after the connection is over, and keeping the handle does not keep the connection.
 
 A streaming body, echoing the request:
 

@@ -954,7 +954,7 @@ end
 
 module Raiha::Runtime
   class Rack
-    type env_value = String | Input | IO | HTTP3::Request | Array[String]
+    type env_value = String | Input | IO | HTTP3::Request | HTTP3::Connection | Array[String]
 
     SCHEMES: Array[String]
 

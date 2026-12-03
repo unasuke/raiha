@@ -45,6 +45,23 @@ class RaihaRuntimeRackTest < Minitest::Test
     assert_kind_of Runtime::HTTP3::Request, env["raiha.request"]
   end
 
+  # raiha.connection is the handle of the connection, the same for each
+  # request of it, as the request gives it.
+  def test_the_connection
+    seen = []
+    app = lambda do |env|
+      seen << [env["raiha.connection"], env["raiha.request"].connection]
+      [200, {}, []]
+    end
+    Sync do
+      serving(app) { |port| client(port) { |http| 2.times { http.get("/") } } }
+    end
+    (first, of_request), (again, _) = seen
+    assert_kind_of Runtime::HTTP3::Connection, first
+    assert_same of_request, first
+    assert_same first, again
+  end
+
   # A field named with an underscore is not taken for the one with a hyphen,
   # nor a host field added to HTTP_HOST.
   def test_fields_that_would_be_taken_for_others
@@ -78,7 +95,7 @@ class RaihaRuntimeRackTest < Minitest::Test
 
   # An authority of http with no port is of port 80, of https of 443.
   def test_the_port_of_a_scheme
-    request = Struct.new(:method, :path, :authority, :scheme, :protocol, :headers, :body) do
+    request = Struct.new(:method, :path, :authority, :scheme, :protocol, :headers, :body, :connection) do
       def respond(*) = nil
     end
     envs = %w[http https].map do |scheme|
