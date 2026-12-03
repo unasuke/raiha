@@ -46,6 +46,45 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A server's Session has the Qlog::Trace of its connection, whose file
+  # can be read while the connection goes on; with no qlog, none.
+  def test_the_trace_of_a_session
+    Dir.mktmpdir do |dir|
+      [File.join(dir, "qlog"), nil].each do |qlog_dir|
+        traces = []
+        Sync do
+          tls = server_config
+          server = Runtime::Server.new(config: QUIC::Config.new, tls_config: tls, keyring: server_keyring(config: tls), host: "127.0.0.1",
+            port: 0, qlog_dir:)
+          running = Fiber.schedule do
+            server.run do |session|
+              trace = session.qlog_trace
+              trace&.flush
+              traces << [trace&.path, trace&.path && records(trace.path).map { _1["name"] }]
+              session.each_stream { |stream| (stream << stream.read).close_write }
+            end
+          end
+          sleep 0.01 until server.local_address
+          tls = client_config
+          Runtime::Client.connect("127.0.0.1", server.local_address.fetch(1), config: QUIC::Config.new, tls_config: tls,
+            keyring: client_keyring(config: tls), server_name: "localhost") do |session|
+            (session.open_stream << "x").tap(&:close_write).read
+          end
+        ensure
+          server&.stop(timeout: 1)
+          sleep 0.01 while running&.alive?
+        end
+        path, names = traces.fetch(0)
+        if qlog_dir
+          assert_equal File.join(qlog_dir, File.basename(path)), path
+          assert_includes names, "quic:packet_received"
+        else
+          assert_nil path
+        end
+      end
+    end
+  end
+
   # A connection of HTTP/3 has the events of HTTP/3 in its qlog, under the
   # schema the header names, at either end.
   def test_the_events_of_http3

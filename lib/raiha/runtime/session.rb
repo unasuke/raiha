@@ -59,15 +59,20 @@ module Raiha::Runtime
     # protocol records its own events with.
     attr_reader :connection, :tracer
 
+    # The Qlog::Trace of the connection, if a server's has a qlog: its file
+    # for an application to read.
+    attr_reader :qlog_trace
+
     # At a client, the name of the server the connection is to, and what
     # Client.connect was given to resume: a QUIC::Session, or an
     # HTTP3::Session whose SETTINGS a protocol over the connection keeps to
     # while 0-RTT goes. Both are nil at a server.
     attr_reader :server_name, :resumed
 
-    def initialize(connection, driver, role:, tracer: nil, server_name: nil, resumed: nil)
+    def initialize(connection, driver, role:, tracer: nil, qlog_trace: nil, server_name: nil, resumed: nil)
       @connection = connection
       @tracer = tracer
+      @qlog_trace = qlog_trace
       @server_name = server_name
       @resumed = resumed
       @driver = driver

@@ -146,6 +146,14 @@ module Raiha::Runtime
       end
     end
 
+    # The trace of one connection as an application has it: its file,
+    # flushed when asked, and its path, nil once the trace is dropped.
+    class Trace < Data.define(:qlog, :pending)
+      def flush = qlog.flush_trace(pending)
+
+      def path = pending.kept_path
+    end
+
     # The budget of the traces of the current Ractor.
     def self.budget
       Ractor.current[:raiha_next_runtime_qlog_budget] ||= Raiha::QUIC::Qlog::Budget.new(max_bytes: BUDGET) #: Raiha::QUIC::Qlog::Budget

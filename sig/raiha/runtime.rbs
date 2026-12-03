@@ -290,6 +290,7 @@ module Raiha::Runtime
 
     attr_reader connection: Raiha::QUIC::Connection
     attr_reader tracer: Raiha::QUIC::Qlog::Tracer?
+    attr_reader qlog_trace: Qlog::Trace?
 
     @driver: Driver
     @role: :client | :server
@@ -312,7 +313,7 @@ module Raiha::Runtime
     attr_reader resumed: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil
 
     def initialize: (Raiha::QUIC::Connection connection, Driver driver, role: :client | :server, ?tracer: Raiha::QUIC::Qlog::Tracer?,
-                     ?server_name: String?, ?resumed: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil) -> void
+                     ?qlog_trace: Qlog::Trace?, ?server_name: String?, ?resumed: Raiha::QUIC::Session | Raiha::HTTP3::Session | nil) -> void
 
     def handshake: () -> Raiha::TLS::Event::HandshakeComplete?
 
@@ -613,6 +614,17 @@ module Raiha::Runtime
       private def drop: () -> void
 
       private def close: () -> void
+    end
+
+    class Trace < Data
+      attr_reader qlog: Qlog
+      attr_reader pending: Pending
+
+      def self.new: (qlog: Qlog, pending: Pending) -> instance
+
+      def flush: () -> nil
+
+      def path: () -> String?
     end
 
     attr_reader budget: Raiha::QUIC::Qlog::Budget
