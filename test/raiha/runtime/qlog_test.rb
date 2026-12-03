@@ -189,6 +189,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
       qlog.flush
       assert_empty qlog.instance_variable_get(:@pending)
       assert File.binread(pending.path).end_with?("before")
+      assert_nil pending.kept_path
     end
   end
 
@@ -203,6 +204,80 @@ class RaihaRuntimeQlogTest < Minitest::Test
       pending.over!
       assert pending.flush
       assert pending.instance_variable_get(:@dropped)
+    end
+  end
+
+  # A file whose writes yield, the first for longer, as a write to a file
+  # may under a Fiber scheduler.
+  class YieldingFile
+    attr_reader :chunks
+
+    def initialize
+      @chunks = []
+      @writes = 0
+    end
+
+    def write(data)
+      @writes += 1
+      sleep(@writes == 1 ? 0.05 : 0)
+      @chunks << data
+      data.bytesize
+    end
+
+    def flush = self
+
+    def close = nil
+  end
+
+  # A trace flushed from a request's fiber while the driver's flush waits
+  # in a write is written after what the driver took, not before it.
+  def test_one_writer_at_a_time
+    Dir.mktmpdir do |dir|
+      qlog = Runtime::Qlog.new(dir)
+      _, pending = qlog.trace(:server, "a", tls_config: server_config)
+      file = YieldingFile.new
+      pending.instance_variable_set(:@file, file)
+      Sync do
+        driver = Async { qlog.flush }
+        pending.write("later")
+        request = Async { qlog.flush_trace(pending) }
+        [driver, request].each(&:wait)
+      end
+      assert_equal 2, file.chunks.size
+      assert_equal "later", file.chunks.last
+    end
+  end
+
+  # flush_trace puts what is pending in the file and out of Ruby's buffer,
+  # so that the file can be read while the connection goes on; once the
+  # connection is over it leaves the file to the driver's flush.
+  def test_flush_trace
+    Dir.mktmpdir do |dir|
+      qlog = Runtime::Qlog.new(dir)
+      _, live = qlog.trace(:server, "live", tls_config: server_config)
+      live.write("now")
+      assert_nil qlog.flush_trace(live)
+      assert File.binread(live.path).end_with?("now")
+      _, over = qlog.trace(:server, "over", tls_config: server_config)
+      over.over!
+      qlog.flush_trace(over)
+      refute File.exist?(over.path)
+      live.over!
+      qlog.flush
+    end
+  end
+
+  # A flush out of Ruby's buffer that fails drops the trace too.
+  def test_a_flush_that_fails
+    Dir.mktmpdir do |dir|
+      qlog = Runtime::Qlog.new(dir)
+      _, pending = qlog.trace(:server, "a", tls_config: server_config)
+      qlog.flush_trace(pending)
+      assert_equal pending.path, pending.kept_path
+      pending.instance_variable_get(:@file).define_singleton_method(:flush) { raise Errno::ENOSPC }
+      pending.write("x")
+      qlog.flush_trace(pending)
+      assert_nil pending.kept_path
     end
   end
 

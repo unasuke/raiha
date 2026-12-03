@@ -66,6 +66,26 @@ module Raiha::Runtime
         put(data, over)
       end
 
+      # Puts what is pending in the file and has it leave Ruby's buffer,
+      # for whoever reads the file while the connection goes on; nothing
+      # once the connection is over, as its file is closed or about to be,
+      # or once the trace is dropped. A flush that fails drops the trace
+      # as a write that fails does.
+      def flush_now
+        return if @over || @dropped
+        data, over = take
+        put(data, over)
+        file = @file or return
+        begin
+          file.flush
+        rescue SystemCallError
+          drop
+        end
+      end
+
+      # The path, unless the trace is dropped and its file not its own.
+      def kept_path = (@path unless @dropped)
+
       # What the tracer has written since, and whether the connection was
       # over by then: for `put`, which may come later, so that the file is
       # written outside the lock the tracer writes under.
@@ -142,6 +162,10 @@ module Raiha::Runtime
       @max_bytes = max_bytes
       @max_files = max_files
       @pending = [] #: Array[Pending]
+      # One writer of the files at a time: a write may yield to another
+      # fiber, which would otherwise put what it took before what is being
+      # written.
+      @writing = Thread::Mutex.new
       # The files no trace writes to, oldest first, with their sizes.
       @closed = files_by_age
     end
@@ -162,7 +186,15 @@ module Raiha::Runtime
     # Puts what the traces have written in their files, and lets go those
     # whose connections are over.
     def flush
-      retire(put(take))
+      @writing.synchronize { retire(put(take)) }
+    end
+
+    # Puts what `pending` has written in its file and flushes it, as
+    # Pending#flush_now, one writer at a time with `flush`, from whichever
+    # fiber asks.
+    def flush_trace(pending)
+      @writing.synchronize { pending.flush_now }
+      nil
     end
 
     # What each trace has written since, as Pending#take has it: for `put`,
