@@ -151,12 +151,19 @@ module Raiha::Runtime
       end
     end
 
-    # The trace of one connection as an application has it: its file,
-    # flushed when asked, and its path, nil once the trace is dropped.
-    class Trace < Data.define(:qlog, :pending)
-      def flush = qlog.flush_trace(pending)
+    # The trace of one connection as the runtime hands it on: its file,
+    # flushed when asked, and its path, nil once the trace is dropped. It
+    # gives nothing else of the Qlog or the Pending, whose other methods
+    # are the driver's.
+    class Trace
+      def initialize(qlog, pending)
+        @qlog = qlog
+        @pending = pending
+      end
 
-      def path = pending.kept_path
+      def flush = @qlog.flush_trace(@pending)
+
+      def path = @pending.kept_path
     end
 
     # The budget of the traces of the current Ractor.

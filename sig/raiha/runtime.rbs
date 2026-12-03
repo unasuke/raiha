@@ -617,11 +617,11 @@ module Raiha::Runtime
       private def close: () -> void
     end
 
-    class Trace < Data
-      attr_reader qlog: Qlog
-      attr_reader pending: Pending
+    class Trace
+      @qlog: Qlog
+      @pending: Pending
 
-      def self.new: (qlog: Qlog, pending: Pending) -> instance
+      def initialize: (Qlog qlog, Pending pending) -> void
 
       def flush: () -> nil
 

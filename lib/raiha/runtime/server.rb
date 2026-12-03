@@ -189,7 +189,7 @@ module Raiha::Runtime
         connection = endpoint.accept(route.handle, tls_config: @tls_config, keyring: @keyring, now:, tracer:, anti_replay: @anti_replay,
           app_early_data_context: @app_early_data_context)
         qlog = @qlog
-        qlog_trace = Qlog::Trace.new(qlog:, pending:) if qlog && pending
+        qlog_trace = Qlog::Trace.new(qlog, pending) if qlog && pending
         session = Session.new(connection, driver!, role: :server, tracer:, qlog_trace:)
         @sessions << session
         @traces[session] = pending if pending

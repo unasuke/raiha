@@ -169,7 +169,7 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
       assert_nil handle.instance_variable_get(:@source).instance_variable_get(:@session)
       assert_equal [key, info, path], [handle.key, handle.info, handle.qlog_path]
       written = File.binread(path)
-      handle.instance_variable_get(:@qlog_trace).pending.write("late")
+      handle.instance_variable_get(:@qlog_trace).instance_variable_get(:@pending).write("late")
       assert_nil handle.flush_qlog
       assert_equal written, File.binread(path)
     end
@@ -182,7 +182,7 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
       seen = []
       failing = keeping(seen) do |handle|
         handle.flush_qlog
-        handle.instance_variable_get(:@qlog_trace).pending.instance_variable_get(:@file).define_singleton_method(:close) do
+        handle.instance_variable_get(:@qlog_trace).instance_variable_get(:@pending).instance_variable_get(:@file).define_singleton_method(:close) do
           super()
           raise Errno::ENOSPC
         end
@@ -201,7 +201,7 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
       seen = []
       dropping = keeping(seen) do |handle|
         handle.flush_qlog
-        file = handle.instance_variable_get(:@qlog_trace).pending.instance_variable_get(:@file)
+        file = handle.instance_variable_get(:@qlog_trace).instance_variable_get(:@pending).instance_variable_get(:@file)
         file.define_singleton_method(:write) { |*| raise Errno::ENOSPC }
         file.define_singleton_method(:flush) { raise Errno::ENOSPC }
         handle.flush_qlog

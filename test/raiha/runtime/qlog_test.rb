@@ -85,6 +85,19 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A Qlog::Trace gives its file and nothing else of the Qlog or the
+  # Pending, whose other methods are the driver's.
+  def test_what_a_trace_gives
+    Dir.mktmpdir do |dir|
+      qlog = Runtime::Qlog.new(dir)
+      _, pending = qlog.trace(:server, "a", tls_config: server_config)
+      trace = Runtime::Qlog::Trace.new(qlog, pending)
+      assert_equal %i[flush path], (trace.public_methods - Object.instance_methods).sort
+      pending.over!
+      qlog.flush
+    end
+  end
+
   # A connection of HTTP/3 has the events of HTTP/3 in its qlog, under the
   # schema the header names, at either end.
   def test_the_events_of_http3
