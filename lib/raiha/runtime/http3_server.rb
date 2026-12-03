@@ -149,17 +149,22 @@ module Raiha::Runtime
           @session = nil
         end
 
-        # The server gives the block a Session once its handshake has
-        # completed with ALPN, on a path to the client's address.
+        # What the connection came to, "" for what it has not: the server
+        # gives the block a Session once its handshake has completed with
+        # ALPN, on a path to the client's address, so this is for none of
+        # its connections, but `over!` runs where nothing is to be raised.
         private def describe(session)
           connection = session.connection
           handshake = session.handshake
-          alpn = handshake&.alpn
           remote = connection.path.remote
-          raise Error::Usage, "the handshake of the connection has not completed" unless handshake && alpn && remote
+          { alpn: handshake&.alpn || "", quic_version: connection.version.number, cipher_suite: (handshake&.cipher_suite).to_s,
+            remote_address: remote ? address(remote) : "" }
+        end
+
+        # "host:port", the host of IPv6 in brackets.
+        private def address(remote)
           host, port = remote
-          { alpn:, quic_version: connection.version.number, cipher_suite: handshake.cipher_suite.to_s,
-            remote_address: host.include?(":") ? "[#{host}]:#{port}" : "#{host}:#{port}" }
+          host.include?(":") ? "[#{host}]:#{port}" : "#{host}:#{port}"
         end
       end
 

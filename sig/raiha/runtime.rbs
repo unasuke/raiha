@@ -884,6 +884,8 @@ module Raiha::Runtime
         def over!: () -> void
 
         private def describe: (Session session) -> Hash[Symbol, String | Integer]
+
+        private def address: (Raiha::QUIC::address remote) -> String
       end
 
       attr_reader key: String

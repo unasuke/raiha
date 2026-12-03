@@ -69,6 +69,18 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
     assert_equal %i[flush_qlog info key qlog_path], (handle.public_methods - Object.instance_methods).sort
   end
 
+  # What a connection has not, no handshake or no address, is "" rather
+  # than raise, as at the connection's end nothing is to be raised.
+  def test_info_of_what_is_not_there
+    path = Struct.new(:remote).new(nil)
+    connection = Struct.new(:path, :version).new(path, QUIC::Version::V1)
+    source = Runtime::HTTP3::Connection::Source.new(Struct.new(:connection, :handshake).new(connection, nil))
+    expected = { alpn: "", quic_version: 1, cipher_suite: "", remote_address: "" }
+    assert_equal expected, source.info
+    source.over!
+    assert_equal expected, source.info
+  end
+
   # The qlog flushed while the connection goes on reads to its last
   # record, at an absolute path.
   def test_the_qlog_while_the_connection_goes_on
