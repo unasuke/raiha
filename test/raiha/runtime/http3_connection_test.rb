@@ -167,9 +167,31 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
       end
       handle, (key, info, path) = seen.fetch(0)
       assert_nil handle.instance_variable_get(:@source).instance_variable_get(:@session)
-      assert_nil handle.flush_qlog
       assert_equal [key, info, path], [handle.key, handle.info, handle.qlog_path]
-      assert File.exist?(path)
+      written = File.binread(path)
+      handle.instance_variable_get(:@qlog_trace).pending.write("late")
+      assert_nil handle.flush_qlog
+      assert_equal written, File.binread(path)
+    end
+  end
+
+  # The handle follows the trace after the connection: a trace dropped as
+  # its file is closed at the end has no path from then on.
+  def test_a_trace_dropped_at_the_end
+    Dir.mktmpdir do |dir|
+      seen = []
+      failing = keeping(seen) do |handle|
+        handle.flush_qlog
+        handle.instance_variable_get(:@qlog_trace).pending.instance_variable_get(:@file).define_singleton_method(:close) do
+          super()
+          raise Errno::ENOSPC
+        end
+        handle.qlog_path
+      end
+      Sync { serving(failing, qlog_dir: dir) { |port| client(port) { |http| http.get("/") } } }
+      handle, path = seen.fetch(0)
+      refute_nil path
+      assert_nil handle.qlog_path
     end
   end
 

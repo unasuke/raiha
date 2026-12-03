@@ -313,6 +313,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
       assert_nil qlog.flush_trace(live)
       assert File.binread(live.path).end_with?("now")
       _, over = qlog.trace(:server, "over", tls_config: server_config)
+      over.write("left to the driver")
       over.over!
       qlog.flush_trace(over)
       refute File.exist?(over.path)
