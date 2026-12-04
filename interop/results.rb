@@ -35,10 +35,16 @@ module InteropResults
 
   # The tests of each pair of a run of the runner, by server and client:
   # its results are one list, the client's index times the number of
-  # servers plus the server's index.
+  # servers plus the server's index. A list of another length is of a
+  # runner that has changed its shape, and raises rather than be read
+  # wrong.
   def cells(run)
     servers = run.fetch("servers")
-    run.fetch("clients").each_with_index.flat_map do |client, i|
+    clients = run.fetch("clients")
+    unless run.fetch("results").size == clients.size * servers.size
+      raise ArgumentError, "#{run.fetch("results").size} results for #{clients.size} clients and #{servers.size} servers"
+    end
+    clients.each_with_index.flat_map do |client, i|
       servers.each_with_index.map { |server, j| [[server, client], run.fetch("results")[i * servers.size + j]] }
     end.to_h
   end
@@ -75,7 +81,7 @@ module InteropResults
     rows = cells(result).filter_map do |(server, client), ran|
       next unless [server, client].include?(RAIHA)
       by_abbr = ran.to_h { [_1["abbr"], _1["result"]] }
-      "| #{server} | #{client} | #{tests.keys.map { MARKS.fetch(by_abbr[_1], "—") }.join(" | ")} |"
+      "| #{server} | #{client} | #{tests.keys.map { mark(by_abbr[_1]) }.join(" | ")} |"
     end
     [
       "| server | client | #{tests.keys.join(" | ")} |",
@@ -84,6 +90,13 @@ module InteropResults
       "",
       "✓ succeeded, ✗ failed, ? unsupported, — not run. #{tests.map { |abbr, test| "#{abbr}: #{test["name"]}" }.join(", ")}"
     ].join("\n")
+  end
+
+  # The mark of a test's result; one the runner did not have before, as
+  # it is.
+  def mark(result)
+    return "—" if result.nil?
+    MARKS.fetch(result, result.to_s)
   end
 
   def main(args)
