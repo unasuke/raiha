@@ -510,6 +510,24 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A Qlog that would give back more of its budget than was spent, a count
+  # gone wrong, stops tracing, with a warning, rather than raise into the
+  # driver; another Qlog of the same budget goes on.
+  def test_a_budget_miscounted
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:)
+      File.binwrite(File.join(dir, "taken_server.sqlog"), "earlier")
+      _, unspent = qlog.trace(:server, "taken", tls_config: server_config)
+      unspent.write("not spent")
+      unspent.over!
+      assert_output(nil, /\Araiha: the qlog in #{Regexp.escape(dir)} has stopped/) { qlog.flush }
+      assert_nil qlog.trace(:server, "later", tls_config: server_config)
+      other = Runtime::Qlog.new(File.join(dir, "other"), budget:)
+      refute_nil other.trace(:server, "other", tls_config: server_config)
+    end
+  end
+
   # A FIFO or a symbolic link in place of a file neither stops the Qlog nor
   # takes what it writes: a trace that cannot have a regular file of its
   # own is dropped, and an old file turned into something else stays.

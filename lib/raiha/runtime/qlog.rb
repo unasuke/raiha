@@ -13,7 +13,9 @@ module Raiha::Runtime
   # takes it away, and when the directory is next looked at when something
   # else does. A Ledger kept for the budget has what each file took, so
   # that a Qlog let go, as a client's is after its connection, leaves it
-  # for the next one of the Ractor.
+  # for the next one of the Ractor. A Qlog that would give back more than
+  # was spent has miscounted, and stops tracing, with a warning, rather
+  # than stop the driver.
   #
   # The files of the directory are kept to `max_bytes` (1 GiB) and
   # `max_files` (4,096) together, those of earlier runs and of other
@@ -240,6 +242,8 @@ module Raiha::Runtime
       @max_bytes = max_bytes
       @max_files = max_files
       @scan_interval = scan_interval
+      # It has miscounted its budget, and traces no more.
+      @stopped = false
       @pending = [] #: Array[Pending]
       # One writer of the files at a time: a write may yield to another
       # fiber, which would otherwise put what it took before what is being
@@ -255,12 +259,15 @@ module Raiha::Runtime
     # :server), in the file "<name>_<vantage point>.sqlog", and its Pending,
     # to be told when the connection is over. Without `name`, the Qlog picks
     # one. A connection whose ALPN may be HTTP/3 names the schema of HTTP/3's
-    # events too, which an HTTP3::Qlog::Tracer over this one records.
+    # events too, which an HTTP3::Qlog::Tracer over this one records. Nil
+    # once the Qlog has stopped.
     def trace(vantage_point, name = fresh_name, tls_config:)
+      return nil if @stopped
       @writing.synchronize do
         scan if now - @scanned_at >= @scan_interval
         rotate
       end
+      return nil if @stopped
       pending = Pending.new(File.join(@dir, "#{name}_#{vantage_point}.sqlog"))
       @pending << pending
       event_schemas = tls_config.alpn.include?("h3") ? [Raiha::HTTP3::Qlog::EVENT_SCHEMA] : [] #: Array[String]
@@ -313,16 +320,16 @@ module Raiha::Runtime
     # written.
     private def keep(pending)
       spent = pending.size
-      return @budget.refund(spent) unless pending.opened?
+      return refund(spent) unless pending.opened?
       size = begin
         File.stat(pending.path).size
       rescue Errno::ENOENT
-        return @budget.refund(spent)
+        return refund(spent)
       rescue SystemCallError
         spent
       end
       kept = [spent, size].min
-      @budget.refund(spent - kept)
+      refund(spent - kept)
       @ledger.charge(pending.path, kept)
       @closed << [pending.path, size]
     end
@@ -386,11 +393,24 @@ module Raiha::Runtime
       end
     end
 
+    # Gives back `bytes` the traces spent. Giving back more than they spent
+    # is a count gone wrong: rather than raise into the driver and stop
+    # the server, the Qlog stops, with a warning, tracing no more
+    # connections and giving back nothing more; what its traces write goes
+    # on.
+    private def refund(bytes)
+      return if @stopped
+      @budget.refund(bytes)
+    rescue ArgumentError => error
+      @stopped = true
+      warn "raiha: the qlog in #{@dir} has stopped, as it would give back more of its budget than was spent: #{error.message}"
+    end
+
     # Gives back what the traces spent on the file at `path`, which has
     # gone, if anything.
     private def give_back(path)
       bytes = @ledger.take(path) or return
-      @budget.refund(bytes)
+      refund(bytes)
     end
 
     # Takes a file away when it is a regular file no other writer holds the
