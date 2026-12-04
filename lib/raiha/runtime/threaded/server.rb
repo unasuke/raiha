@@ -38,8 +38,9 @@ module Raiha::Runtime
     # to run, and `run` returns all the same. Their connections have
     # closed, and what they call of them raises QUIC::ClosedError.
     #
-    # With `qlog_dir`, each connection has a qlog there, as the Server of
-    # fibers has it, written outside the core lock.
+    # With `qlog_dir`, each connection has a qlog there, named by 16 random
+    # hex digits the server picks, as the Server of fibers has it, and
+    # written outside the core lock.
     class Server
       MAX_CONNECTIONS = 64
       MAX_THREADS = 256
@@ -152,7 +153,7 @@ module Raiha::Runtime
         when Raiha::QUIC::Route::ClientHello
           @admitted.delete(route.handle)
           advance_ticket_keys
-          tracer, pending = @qlog&.trace(:server, route.handle.original_destination_connection_id.unpack1("H*"), tls_config: @tls_config)
+          tracer, pending = @qlog&.trace(:server, tls_config: @tls_config)
           connection = endpoint.accept(route.handle, tls_config: @tls_config, keyring: @keyring, now:, tracer:, anti_replay: @anti_replay,
             app_early_data_context: @app_early_data_context)
           session = Session.new(connection, driver!, role: :server, threads: @threads, tracer:)
