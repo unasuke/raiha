@@ -620,6 +620,19 @@ module Raiha::Runtime
       private def close: () -> void
     end
 
+    class Ledger
+      @charged: Hash[String, Integer]
+      @lock: Thread::Mutex
+
+      def self.of: (Raiha::QUIC::Qlog::Budget budget) -> Ledger
+
+      def initialize: () -> void
+
+      def charge: (String path, Integer bytes) -> nil
+
+      def take: (String path) -> Integer?
+    end
+
     class Trace
       @qlog: Qlog
       @pending: Pending
@@ -634,6 +647,7 @@ module Raiha::Runtime
     attr_reader budget: Raiha::QUIC::Qlog::Budget
 
     @dir: String
+    @ledger: Ledger
     @max_bytes: Integer
     @max_files: Integer
     @pending: Array[Pending]
@@ -655,6 +669,8 @@ module Raiha::Runtime
     def put: (Array[[Pending, String, bool]] taken) -> Array[Pending]
 
     def retire: (Array[Pending] done) -> nil
+
+    private def keep: (Pending pending) -> void
 
     private def fresh_name: () -> String
 

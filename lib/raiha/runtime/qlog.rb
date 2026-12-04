@@ -185,6 +185,35 @@ module Raiha::Runtime
       def path = @pending.kept_path
     end
 
+    # What the traces of one budget have spent on the files they left, by
+    # path: kept for the Ractor rather than in a Qlog, as a client makes a
+    # Qlog for each connection and lets it go long before its files go, so
+    # that whichever Qlog finds a file gone gives back what it took.
+    class Ledger
+      # The ledger of `budget`, one for each budget in the current Ractor.
+      def self.of(budget)
+        ledgers = Ractor.current[:raiha_runtime_qlog_ledgers] ||= ObjectSpace::WeakKeyMap.new #: ObjectSpace::WeakKeyMap[Raiha::QUIC::Qlog::Budget, Ledger]
+        ledgers[budget] ||= new
+      end
+
+      def initialize
+        @charged = {} #: Hash[String, Integer]
+        # The drivers of the runtime on threads each have a lock of their
+        # own.
+        @lock = Thread::Mutex.new
+      end
+
+      # `bytes` spent are on the file at `path`.
+      def charge(path, bytes)
+        @lock.synchronize { @charged[path] = bytes }
+        nil
+      end
+
+      # What was spent on the file at `path`, counted no more: for the
+      # budget to be given back once; nil when nothing was.
+      def take(path) = @lock.synchronize { @charged.delete(path) }
+    end
+
     # The budget of the traces of the current Ractor.
     def self.budget
       Ractor.current[:raiha_next_runtime_qlog_budget] ||= Raiha::QUIC::Qlog::Budget.new(max_bytes: BUDGET) #: Raiha::QUIC::Qlog::Budget
@@ -198,6 +227,7 @@ module Raiha::Runtime
       @dir = File.expand_path(dir)
       FileUtils.mkdir_p(@dir)
       @budget = budget
+      @ledger = Ledger.of(budget)
       @max_bytes = max_bytes
       @max_files = max_files
       @pending = [] #: Array[Pending]
@@ -256,8 +286,30 @@ module Raiha::Runtime
     # not those that could not open theirs, which are someone else's.
     def retire(done)
       @pending -= done
-      done.each { |pending| @closed << [pending.path, pending.size] if pending.opened? }
+      done.each { |pending| keep(pending) }
       nil
+    end
+
+    # Counts the file of a trace done with at its size, and in the ledger
+    # at no more than the trace spent, as the tracer spends what it writes:
+    # the rest, which a dropped trace could not write, is given back, and
+    # all of it for a trace that had no file of its own or whose file has
+    # gone already. A file that cannot be looked at stays counted as
+    # written.
+    private def keep(pending)
+      spent = pending.size
+      return @budget.refund(spent) unless pending.opened?
+      size = begin
+        File.stat(pending.path).size
+      rescue Errno::ENOENT
+        return @budget.refund(spent)
+      rescue SystemCallError
+        spent
+      end
+      kept = [spent, size].min
+      @budget.refund(spent - kept)
+      @ledger.charge(pending.path, kept)
+      @closed << [pending.path, size]
     end
 
     # A name of a trace no one can tell beforehand: 16 random hex digits.

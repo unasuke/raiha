@@ -11,6 +11,10 @@ require "tmpdir"
 class RaihaRuntimeQlogTest < Minitest::Test
   include RuntimeHTTP3
 
+  # Writes `strings` into the trace of `qlog` as its tracer does, spending
+  # them from the budget.
+  def spend(qlog, pending, *strings) = qlog.budget.spend(pending.write(*strings))
+
   # The records of a JSON Text Sequence.
   def records(path) = File.binread(path).split("\x1e").reject(&:empty?).map { JSON.parse(_1) }
 
@@ -166,12 +170,12 @@ class RaihaRuntimeQlogTest < Minitest::Test
       qlog = Runtime::Qlog.new(dir, max_bytes: 350, max_files: 4)
       _, writing = qlog.trace(:server, "new", tls_config: server_config)
       assert_equal old.last(3), old.select { File.exist?(_1) }
-      writing.write("y" * 300)
+      spend(qlog, writing, "y" * 300)
       qlog.flush
       _, newer = qlog.trace(:server, "newer", tls_config: server_config)
       assert_equal [writing.path], (old + [writing.path]).select { File.exist?(_1) }
       writing.over!
-      newer.write("z" * 100)
+      spend(qlog, newer, "z" * 100)
       qlog.flush
       qlog.trace(:server, "newest", tls_config: server_config)
       assert_equal [newer.path], [writing.path, newer.path].select { File.exist?(_1) }
@@ -185,7 +189,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
     Dir.mktmpdir do |dir|
       other = Runtime::Qlog.new(dir)
       _, live = other.trace(:server, "live", tls_config: server_config)
-      live.write("x" * 100)
+      spend(other, live, "x" * 100)
       other.flush
       qlog = Runtime::Qlog.new(dir, max_files: 1)
       qlog.trace(:server, "mine", tls_config: server_config)
@@ -237,12 +241,81 @@ class RaihaRuntimeQlogTest < Minitest::Test
       File.binwrite(earlier, "earlier")
       qlog = Runtime::Qlog.new(dir)
       _, pending = qlog.trace(:server, "a", tls_config: server_config)
-      pending.write("later")
+      spend(qlog, pending, "later")
       qlog.flush
       assert_equal "earlier", File.binread(earlier)
       assert_nil pending.kept_path
       pending.over!
       qlog.flush
+    end
+  end
+
+  # A trace that had no file of its own gives back all it spent once it is
+  # done with; one that had keeps what it spent on its file.
+  def test_spent_on_the_file_of_a_trace
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:)
+      File.binwrite(File.join(dir, "taken_server.sqlog"), "earlier")
+      _, taken = qlog.trace(:server, "taken", tls_config: server_config)
+      _, mine = qlog.trace(:server, "mine", tls_config: server_config)
+      spend(qlog, mine, "x" * 100)
+      [taken, mine].each(&:over!)
+      qlog.flush
+      refute taken.opened?
+      assert_equal [mine.size, mine.size], [budget.spent, File.size(mine.path)]
+      assert_equal mine.size, Runtime::Qlog::Ledger.of(budget).take(mine.path)
+    end
+  end
+
+  # A trace dropped as its file could not be written, flushed or closed
+  # gives back what it could not write, and its file is counted at the
+  # size it has. The close here fails after it has put all in the file,
+  # so nothing is left unwritten.
+  def test_what_a_dropped_trace_could_not_write
+    %i[write flush close].each do |failing|
+      Dir.mktmpdir do |dir|
+        budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+        qlog = Runtime::Qlog.new(dir, budget:)
+        _, pending = qlog.trace(:server, "a", tls_config: server_config)
+        spend(qlog, pending, "before")
+        qlog.flush_trace(pending)
+        file = pending.instance_variable_get(:@file)
+        if failing == :close
+          file.define_singleton_method(:close) do
+            super()
+            raise Errno::ENOSPC
+          end
+        else
+          file.define_singleton_method(failing) { |*| raise Errno::ENOSPC }
+        end
+        spend(qlog, pending, "lost")
+        qlog.flush_trace(pending)
+        spend(qlog, pending, "after")
+        pending.over!
+        qlog.flush
+        size = File.size(pending.path)
+        assert_operator size, :<, pending.size, failing unless failing == :close
+        assert_equal [size, size], [budget.spent, Runtime::Qlog::Ledger.of(budget).take(pending.path)], failing
+        assert_equal [pending.path, size], qlog.instance_variable_get(:@closed).last, failing
+      end
+    end
+  end
+
+  # A trace whose file has gone before it is done with gives back all it
+  # spent, and its file is counted no more.
+  def test_a_file_gone_before_the_end
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:)
+      _, pending = qlog.trace(:server, "a", tls_config: server_config)
+      qlog.flush
+      File.delete(pending.path)
+      pending.over!
+      qlog.flush
+      assert_equal 0, budget.spent
+      assert_nil Runtime::Qlog::Ledger.of(budget).take(pending.path)
+      assert_empty qlog.instance_variable_get(:@closed)
     end
   end
 
@@ -262,7 +335,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
       File.mkfifo(old)
       Timeout.timeout(5) do
         traces = %w[fifo link].map { qlog.trace(:server, _1, tls_config: server_config).last }
-        traces.each { _1.write("written") && _1.over! }
+        traces.each { spend(qlog, _1, "written") && _1.over! }
         qlog.flush
       end
       assert File.pipe?(old)
@@ -281,7 +354,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
       end
       _, pending = qlog.trace(:server, "a", tls_config: server_config)
       assert_equal expected, pending.path
-      pending.write("x")
+      spend(qlog, pending, "x")
       pending.over!
       qlog.flush
       assert File.exist?(File.join(dir, "relative", "a_server.sqlog"))
@@ -295,14 +368,14 @@ class RaihaRuntimeQlogTest < Minitest::Test
     Dir.mktmpdir do |dir|
       qlog = Runtime::Qlog.new(dir)
       _, pending = qlog.trace(:server, "full", tls_config: server_config)
-      pending.write("before")
+      spend(qlog, pending, "before")
       qlog.flush
       file = pending.instance_variable_get(:@file)
       file.define_singleton_method(:write) { |*| raise Errno::ENOSPC }
-      pending.write("lost")
+      spend(qlog, pending, "lost")
       qlog.flush
       assert file.closed?
-      pending.write("after")
+      spend(qlog, pending, "after")
       pending.over!
       qlog.flush
       assert_empty qlog.instance_variable_get(:@pending)
@@ -372,7 +445,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
       pending.instance_variable_set(:@file, file)
       Sync do
         driver = Async { qlog.flush }
-        pending.write("later")
+        spend(qlog, pending, "later")
         request = Async { qlog.flush_trace(pending) }
         [driver, request].each(&:wait)
       end
@@ -388,11 +461,11 @@ class RaihaRuntimeQlogTest < Minitest::Test
     Dir.mktmpdir do |dir|
       qlog = Runtime::Qlog.new(dir)
       _, live = qlog.trace(:server, "live", tls_config: server_config)
-      live.write("now")
+      spend(qlog, live, "now")
       assert_nil qlog.flush_trace(live)
       assert File.binread(live.path).end_with?("now")
       _, over = qlog.trace(:server, "over", tls_config: server_config)
-      over.write("left to the driver")
+      spend(qlog, over, "left to the driver")
       over.over!
       qlog.flush_trace(over)
       refute File.exist?(over.path)
@@ -409,7 +482,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
       qlog.flush_trace(pending)
       assert_equal pending.path, pending.kept_path
       pending.instance_variable_get(:@file).define_singleton_method(:flush) { raise Errno::ENOSPC }
-      pending.write("x")
+      spend(qlog, pending, "x")
       qlog.flush_trace(pending)
       assert_nil pending.kept_path
     end
