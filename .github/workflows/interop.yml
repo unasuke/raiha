@@ -143,3 +143,23 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max,ignore-error=true
+
+  # Tells the demo repository to take this run's results, failed or not;
+  # a run cancelled by a newer one has none to take. The token is of the
+  # GitHub App ci.yml's dispatch-demo uses.
+  dispatch:
+    needs: interop
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository_owner == 'unasuke' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.DEMO_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEMO_DISPATCH_APP_KEY }}
+          repositories: quic-demo-website
+      - run: >-
+          gh api repos/unasuke/quic-demo-website/dispatches -f event_type=interop-result
+          -f "client_payload[repository]=raiha" -f "client_payload[run_id]=$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
