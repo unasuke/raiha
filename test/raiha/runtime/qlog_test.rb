@@ -270,13 +270,14 @@ class RaihaRuntimeQlogTest < Minitest::Test
 
   # A trace dropped as its file could not be written, flushed or closed
   # gives back what it could not write, and its file is counted at the
-  # size it has. The close here fails after it has put all in the file,
-  # so nothing is left unwritten.
+  # size it has, and once the file goes, what stays comes back, no more.
+  # The close here fails after it has put all in the file, so nothing is
+  # left unwritten.
   def test_what_a_dropped_trace_could_not_write
     %i[write flush close].each do |failing|
       Dir.mktmpdir do |dir|
         budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
-        qlog = Runtime::Qlog.new(dir, budget:)
+        qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
         _, pending = qlog.trace(:server, "a", tls_config: server_config)
         spend(qlog, pending, "before")
         qlog.flush_trace(pending)
@@ -296,8 +297,11 @@ class RaihaRuntimeQlogTest < Minitest::Test
         qlog.flush
         size = File.size(pending.path)
         assert_operator size, :<, pending.size, failing unless failing == :close
-        assert_equal [size, size], [budget.spent, Runtime::Qlog::Ledger.of(budget).take(pending.path)], failing
+        assert_equal size, budget.spent, failing
         assert_equal [pending.path, size], qlog.instance_variable_get(:@closed).last, failing
+        File.delete(pending.path)
+        _, latest = qlog.trace(:server, "latest", tls_config: server_config)
+        assert_equal latest.size, budget.spent, failing
       end
     end
   end
@@ -383,6 +387,7 @@ class RaihaRuntimeQlogTest < Minitest::Test
       budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
       gone = kept_trace(Runtime::Qlog.new(dir, budget:), "gone")
       File.delete(gone.path)
+      GC.start
       qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
       assert_equal 0, budget.spent
       kept_trace(qlog, "next")
