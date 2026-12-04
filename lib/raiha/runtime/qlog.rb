@@ -337,18 +337,30 @@ module Raiha::Runtime
       while (oldest = @closed.first) && (@closed.size + @pending.size + 1 > @max_files || bytes > @max_bytes)
         @closed.shift
         bytes -= oldest[1]
-        delete(oldest[0])
+        give_back(oldest[0]) if delete(oldest[0])
       end
     end
 
+    # Gives back what the traces spent on the file at `path`, which has
+    # gone, if anything.
+    private def give_back(path)
+      bytes = @ledger.take(path) or return
+      @budget.refund(bytes)
+    end
+
     # Takes a file away when it is a regular file no other writer holds the
-    # lock of; one that has gone already is gone.
+    # lock of; whether it is gone, as one that has gone already is. One left,
+    # held by another writer, say, keeps what was spent on it.
     private def delete(path)
       File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
-        File.delete(path) if file.stat.file? && file.flock(File::LOCK_EX | File::LOCK_NB)
+        next false unless file.stat.file? && file.flock(File::LOCK_EX | File::LOCK_NB)
+        File.delete(path)
+        true
       end
+    rescue Errno::ENOENT
+      true
     rescue SystemCallError
-      nil
+      false
     end
   end
 end

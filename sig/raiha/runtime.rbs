@@ -678,7 +678,9 @@ module Raiha::Runtime
 
     private def rotate: () -> void
 
-    private def delete: (String path) -> void
+    private def give_back: (String path) -> void
+
+    private def delete: (String path) -> bool
   end
 end
 

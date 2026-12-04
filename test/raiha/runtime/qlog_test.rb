@@ -319,6 +319,37 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # What was spent on a file the rotation takes away, or finds gone, comes
+  # back; one another writer holds stays, and so does what was spent on
+  # it.
+  def test_rotation_gives_back
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, max_files: 1)
+      _, deleted = qlog.trace(:server, "deleted", tls_config: server_config)
+      deleted.over!
+      qlog.flush
+      _, gone = qlog.trace(:server, "gone", tls_config: server_config)
+      refute File.exist?(deleted.path)
+      assert_equal gone.size, budget.spent
+      gone.over!
+      qlog.flush
+      File.delete(gone.path)
+      _, held = qlog.trace(:server, "held", tls_config: server_config)
+      assert_equal held.size, budget.spent
+      held.over!
+      qlog.flush
+      File.open(held.path) do |file|
+        file.flock(File::LOCK_EX)
+        _, last = qlog.trace(:server, "last", tls_config: server_config)
+        assert File.exist?(held.path)
+        assert_equal held.size + last.size, budget.spent
+        last.over!
+        qlog.flush
+      end
+    end
+  end
+
   # A FIFO or a symbolic link in place of a file neither stops the Qlog nor
   # takes what it writes: a trace that cannot have a regular file of its
   # own is dropped, and an old file turned into something else stays.
