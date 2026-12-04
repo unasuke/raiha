@@ -212,6 +212,23 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A trace whose file is already there, an earlier connection's of the
+  # same name, writes nothing into it and is dropped.
+  def test_a_file_already_there
+    Dir.mktmpdir do |dir|
+      earlier = File.join(dir, "a_server.sqlog")
+      File.binwrite(earlier, "earlier")
+      qlog = Runtime::Qlog.new(dir)
+      _, pending = qlog.trace(:server, "a", tls_config: server_config)
+      pending.write("later")
+      qlog.flush
+      assert_equal "earlier", File.binread(earlier)
+      assert_nil pending.kept_path
+      pending.over!
+      qlog.flush
+    end
+  end
+
   # A FIFO or a symbolic link in place of a file neither stops the Qlog nor
   # takes what it writes: a trace that cannot have a regular file of its
   # own is dropped, and an old file turned into something else stays.

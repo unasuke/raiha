@@ -21,10 +21,12 @@ module Raiha::Runtime
   #
   # A server's file is named by a connection ID the client chose, so
   # whoever can write to the directory could put a FIFO or a symbolic link
-  # there under that name first. Files are opened without following links
-  # and without waiting, and used only when they are regular files; a trace
-  # whose file cannot be had so is dropped, and so is one whose file cannot
-  # be written, the disk full, say, rather than stop the driver.
+  # there under that name first. A trace creates its file and never opens
+  # one already there, whatever it is; that the file is not a link, is not
+  # waited on and is a regular file is checked as well, a guard should the
+  # creation ever change. A trace whose file cannot be had so is dropped,
+  # and so is one whose file cannot be written, the disk full, say, rather
+  # than stop the driver.
   class Qlog
     BUDGET = 1024 * 1024 * 1024
     MAX_FILES = 4096
@@ -126,13 +128,16 @@ module Raiha::Runtime
         true
       end
 
-      # The file, a regular one held under an exclusive lock while the trace
-      # writes it; nil, and the trace dropped, when it cannot be had so. A
-      # file closed once the connection was over is not opened again, lest
-      # one rotation took away be made anew.
+      # The file, created for the trace, a regular one held under an
+      # exclusive lock while the trace writes it; nil, and the trace dropped,
+      # when it cannot be had so, as when something is already there under
+      # its name. A file closed once the connection was over is not opened
+      # again, lest one rotation took away be made anew.
       private def open_locked
         return nil if @dropped || @done
-        flags = File::WRONLY | File::APPEND | File::CREAT | File::NOFOLLOW | File::NONBLOCK
+        # EXCL is what keeps a trace out of what is already there;
+        # NOFOLLOW and the checks below are a second guard.
+        flags = File::WRONLY | File::APPEND | File::CREAT | File::EXCL | File::NOFOLLOW | File::NONBLOCK
         # A trace has what the peers said, which is no one else's to read.
         file = File.open(@path, flags, 0o600)
         if file.stat.file? && file.flock(File::LOCK_EX | File::LOCK_NB)

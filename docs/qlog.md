@@ -23,7 +23,7 @@ The files go in `qlog_dir` as an absolute path: a relative one is taken of the w
 - A server's trace is `<connection ID>_server.sqlog`, named by the Destination Connection ID the client first chose, in hex.
 - A client's trace is `<time>_client.sqlog`, named by the UTC time the connection was tried, as `%Y%m%dT%H%M%S.%6N` (for example `20261116T112340.256879_client.sqlog`). Each address `Client.connect` tries has a trace of its own.
 
-Files are created readable by their owner only (mode 0600), as they hold what the peers said. A file is opened without following symbolic links and used only when it is a regular file, and it is held under an exclusive `flock` while its trace writes; a trace whose file cannot be had so is dropped. So is a trace whose file cannot be written, the disk full, say: its file is closed with what was written so far, and the server or client goes on.
+Files are created readable by their owner only (mode 0600), as they hold what the peers said. A trace writes only into a file it creates: when a file of the same name is already there, it writes nothing into that file and is dropped. A file is opened without following symbolic links and used only when it is a regular file, and it is held under an exclusive `flock` while its trace writes; a trace whose file cannot be had so is dropped. So is a trace whose file cannot be written, the disk full, say: its file is closed with what was written so far, and the server or client goes on.
 
 ### Limits
 
