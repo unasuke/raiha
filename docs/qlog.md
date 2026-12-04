@@ -34,10 +34,12 @@ A busy server must not fill its disk with qlog, so the runtime bounds what it wr
 | Limit | Size | What happens |
 | --- | --- | --- |
 | One trace | 64 MiB (`Raiha::QUIC::Qlog::Tracer::DEFAULT_MAX_BYTES`) | The trace ends with a `raiha:qlog_stopped` event naming the limit. |
-| All traces of one Ractor | 1 GiB (`Raiha::Runtime::Qlog::BUDGET`) | Spent bytes never come back: once the budget is gone, every trace of that Ractor stops, and traces begun later write nothing until the process restarts. Each worker of `Workers` has its own budget. |
+| All traces of one Ractor | 1 GiB (`Raiha::Runtime::Qlog::BUDGET`) | What a trace writes is spent until its file is gone, and what a dropped trace could not write comes back when the trace ends. Once the budget is gone, every trace of that Ractor stops, and a trace begun then writes nothing, not even its header; a stopped trace stays stopped, and traces begun once enough has come back are written. Each worker of `Workers` has its own budget. |
 | The directory | 1 GiB and 4,096 files (`Raiha::Runtime::Qlog::MAX_FILES`) | Before a new trace begins, the oldest `.sqlog` files no trace is writing are deleted, files from earlier runs included. |
 
-The directory is listed once, when the server or client is made; after that it counts only the files it has closed itself. A file another process holds the lock of is neither deleted nor counted, and neither is a file a trace could not open as its own.
+The directory is looked at when the server or client is made, and again before a new trace begins, once a second (`Raiha::Runtime::Qlog::SCAN_INTERVAL`) has passed since the last look; in between, only the files it has closed itself are added. The files of other workers and processes sharing the directory count as well, as of the last look. A file another process holds the lock of is not deleted, and a file a trace could not open is not counted as that trace's.
+
+The budget comes back for a file deleted by the rotation at once. For a file deleted by something else, such as a timer that removes old `.sqlog` files, it comes back at the next look at that directory by a server or client of the same Ractor; a file is counted until the connection that writes it is over, even if it is deleted while being written. Nothing comes back for files of earlier runs or of other workers, which were not spent from this budget, nor for a directory no trace looks at again. Should a server or client ever give back more of its budget than was spent, which is a bug, it traces no more connections and warns once (through `Kernel#warn`), rather than stop.
 
 Traces are written to memory first, since a call into the protocol core never waits on I/O, and go to their files after each turn of the runtime's driver.
 
@@ -82,7 +84,7 @@ tr -d '\036' < log/qlog/c93f63f45e397579_server.sqlog | jq -c 'select(.name == "
 Below the runtime, the protocol layers do no I/O and write nothing themselves; they call a tracer you pass.
 
 - `Raiha::QUIC::Tracer` is the interface of a QUIC connection's tracer: one method per qlog event (`packet_sent`, `packet_lost`, `metrics_updated`, and so on). Every method is optional; include the module and override the ones you want. `Raiha::QUIC::Connection.client` / `.server` and `Raiha::QUIC::Endpoint#connect` / `#accept` take it as `tracer:`. Without a tracer, not even the arguments of an event are built.
-- `Raiha::QUIC::Qlog::Tracer.new(io, vantage_point:, title: nil, max_bytes: 64 MiB, budget: nil, event_schemas: [])` is the tracer the runtime uses: it writes JSON-SEQ to any `io` that answers `write`. `vantage_point` is `:client` or `:server`; `budget` is a `Raiha::QUIC::Qlog::Budget.new(max_bytes:)` shared by several traces.
+- `Raiha::QUIC::Qlog::Tracer.new(io, vantage_point:, title: nil, max_bytes: 64 MiB, budget: nil, event_schemas: [])` is the tracer the runtime uses: it writes JSON-SEQ to any `io` that answers `write`. `vantage_point` is `:client` or `:server`; `budget` is a `Raiha::QUIC::Qlog::Budget.new(max_bytes:)` shared by several traces. What they write is spent until you give it back with `budget.refund(bytes)`, as the runtime does once the file of a trace has gone; giving back more than is spent raises `ArgumentError`.
 - `Raiha::HTTP3::Tracer` is the interface of an HTTP/3 connection's tracer, taken by `Raiha::HTTP3::Connection.client` / `.server` as `tracer:`. `Raiha::HTTP3::Qlog::Tracer.new(quic_tracer)` writes the HTTP/3 events into the same file as the QUIC qlog tracer of that connection, through its `record(name, data)`; name the HTTP/3 schema in that tracer's `event_schemas` (`Raiha::HTTP3::Qlog::EVENT_SCHEMA`).
 
 ## TLS secrets
