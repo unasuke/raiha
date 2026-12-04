@@ -14,10 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The paths of qlog files are absolute: a relative `qlog_dir` is taken of the working directory when the server or client is made ([#20](https://github.com/unasuke/raiha/pull/20))
+- A server's qlog file is named by 16 random hex digits the server picks, as `<hex>_server.sqlog`, instead of the Destination Connection ID the client first chose, which a client could send again to write into an earlier connection's qlog ([#21](https://github.com/unasuke/raiha/pull/21))
 
 ### Fixed
 
 - A qlog file that cannot be written, as on a full disk, no longer stops the server or client: its trace is dropped ([#20](https://github.com/unasuke/raiha/pull/20))
+- A qlog trace is no longer appended to a file that already exists under its name: the trace is dropped ([#21](https://github.com/unasuke/raiha/pull/21))
 
 ## [0.2.0] - 2026-12-03
 
