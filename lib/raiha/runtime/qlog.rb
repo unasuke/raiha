@@ -366,8 +366,20 @@ module Raiha::Runtime
         [path, stat.size] #: [String, Integer]
       end
       @ledger.paths(@dir).each do |path|
-        give_back(path) unless found.key?(path) || unknown.include?(path) || writing.include?(path)
+        next if found.key?(path) || unknown.include?(path) || writing.include?(path)
+        give_back(path) if gone?(path)
       end
+    end
+
+    # Whether nothing is at `path` now: a file another Qlog of the budget
+    # closed after the directory was read is there, though not read.
+    private def gone?(path)
+      File.stat(path)
+      false
+    rescue Errno::ENOENT
+      true
+    rescue SystemCallError
+      false
     end
 
     # The names in the directory, none once it has gone; nil when it cannot

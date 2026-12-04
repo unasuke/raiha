@@ -684,6 +684,8 @@ module Raiha::Runtime
 
     private def children: () -> Array[String]?
 
+    private def gone?: (String path) -> bool
+
     private def now: () -> Float
 
     private def rotate: () -> void

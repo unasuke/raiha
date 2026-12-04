@@ -389,6 +389,19 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A file of the ledger written after the directory was read, by another
+  # Qlog of the budget on another thread, is there, and keeps what it took.
+  def test_a_file_written_after_the_directory_was_read
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
+      late = kept_trace(Runtime::Qlog.new(dir, budget:), "late")
+      qlog.define_singleton_method(:children) { [] }
+      _, latest = qlog.trace(:server, "latest", tls_config: server_config)
+      assert_equal late.size + latest.size, budget.spent
+    end
+  end
+
   # A file the rotation could not take away, as another writer held it,
   # gives back what it took once it has gone.
   def test_a_file_held_gives_back_later
