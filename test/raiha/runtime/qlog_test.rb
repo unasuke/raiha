@@ -180,6 +180,38 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A trace has a path to give once it has opened its file, not before.
+  def test_a_path_once_opened
+    Dir.mktmpdir do |dir|
+      qlog = Runtime::Qlog.new(dir)
+      _, pending = qlog.trace(:server, "a", tls_config: server_config)
+      assert_nil pending.kept_path
+      qlog.flush
+      assert_equal File.join(dir, "a_server.sqlog"), pending.kept_path
+      pending.over!
+      qlog.flush
+    end
+  end
+
+  # A trace that could not open the file of its name does not count that
+  # file as its own: rotation leaves it to whoever wrote it.
+  def test_a_file_not_opened_is_not_counted
+    Dir.mktmpdir do |dir|
+      qlog = Runtime::Qlog.new(dir, max_files: 1)
+      other = Runtime::Qlog.new(dir)
+      _, theirs = other.trace(:server, "a", tls_config: server_config)
+      other.flush
+      _, mine = qlog.trace(:server, "a", tls_config: server_config)
+      mine.over!
+      qlog.flush
+      refute mine.opened?
+      theirs.over!
+      other.flush
+      qlog.trace(:server, "b", tls_config: server_config)
+      assert File.exist?(theirs.path)
+    end
+  end
+
   # A FIFO or a symbolic link in place of a file neither stops the Qlog nor
   # takes what it writes: a trace that cannot have a regular file of its
   # own is dropped, and an old file turned into something else stays.

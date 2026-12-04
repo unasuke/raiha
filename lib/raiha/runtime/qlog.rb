@@ -44,6 +44,9 @@ module Raiha::Runtime
         @over = false
         @size = 0
         @dropped = false
+        # The trace has had a file of its own, which it may have closed or
+        # dropped since.
+        @opened = false
         # The file has been closed for good, the connection over.
         @done = false
       end
@@ -85,8 +88,13 @@ module Raiha::Runtime
         end
       end
 
-      # The path, unless the trace is dropped and its file not its own.
-      def kept_path = (@path unless @dropped)
+      # Whether the trace has had a file of its own: what is at its path
+      # otherwise, if anything, is someone else's.
+      def opened? = @opened
+
+      # The path, once the trace has had its file, and unless it is dropped
+      # since.
+      def kept_path = (@path if opened? && !@dropped)
 
       # What the tracer has written since, and whether the connection was
       # over by then: for `put`, which may come later, so that the file is
@@ -127,7 +135,10 @@ module Raiha::Runtime
         flags = File::WRONLY | File::APPEND | File::CREAT | File::NOFOLLOW | File::NONBLOCK
         # A trace has what the peers said, which is no one else's to read.
         file = File.open(@path, flags, 0o600)
-        return file if file.stat.file? && file.flock(File::LOCK_EX | File::LOCK_NB)
+        if file.stat.file? && file.flock(File::LOCK_EX | File::LOCK_NB)
+          @opened = true
+          return file
+        end
         file.close
         @dropped = true
         nil
@@ -152,9 +163,9 @@ module Raiha::Runtime
     end
 
     # The trace of one connection as the runtime hands it on: its file,
-    # flushed when asked, and its path, nil once the trace is dropped. It
-    # gives nothing else of the Qlog or the Pending, whose other methods
-    # are the driver's.
+    # flushed when asked, and its path, nil until the trace has its file
+    # and once it is dropped. It gives nothing else of the Qlog or the
+    # Pending, whose other methods are the driver's.
     class Trace # :nodoc:
       def initialize(qlog, pending)
         @qlog = qlog
@@ -233,10 +244,11 @@ module Raiha::Runtime
     end
 
     # Lets go the traces `put` was done with, counting their files among
-    # those to take away.
+    # those to take away: those of the traces that had a file of their own,
+    # not those that could not open theirs, which are someone else's.
     def retire(done)
       @pending -= done
-      done.each { |pending| @closed << [pending.path, pending.size] }
+      done.each { |pending| @closed << [pending.path, pending.size] if pending.opened? }
       nil
     end
 

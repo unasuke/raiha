@@ -592,6 +592,7 @@ module Raiha::Runtime
       @file: File?
       @over: bool
       @dropped: bool
+      @opened: bool
       @done: bool
 
       def initialize: (String path) -> void
@@ -603,6 +604,8 @@ module Raiha::Runtime
       def flush: () -> bool
 
       def flush_now: () -> void
+
+      def opened?: () -> bool
 
       def kept_path: () -> String?
 

@@ -35,7 +35,7 @@ A busy server must not fill its disk with qlog, so the runtime bounds what it wr
 | All traces of one Ractor | 1 GiB (`Raiha::Runtime::Qlog::BUDGET`) | Spent bytes never come back: once the budget is gone, every trace of that Ractor stops, and traces begun later write nothing until the process restarts. Each worker of `Workers` has its own budget. |
 | The directory | 1 GiB and 4,096 files (`Raiha::Runtime::Qlog::MAX_FILES`) | Before a new trace begins, the oldest `.sqlog` files no trace is writing are deleted, files from earlier runs included. |
 
-The directory is listed once, when the server or client is made; after that it counts only the files it has closed itself. A file another process holds the lock of is neither deleted nor counted.
+The directory is listed once, when the server or client is made; after that it counts only the files it has closed itself. A file another process holds the lock of is neither deleted nor counted, and neither is a file a trace could not open as its own.
 
 Traces are written to memory first, since a call into the protocol core never waits on I/O, and go to their files after each turn of the runtime's driver.
 
