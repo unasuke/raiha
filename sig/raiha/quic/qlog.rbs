@@ -16,6 +16,7 @@ module Raiha::QUIC
       def initialize: (max_bytes: Integer) -> void
       def left: () -> Integer
       def spend: (Integer bytes) -> void
+      def refund: (Integer bytes) -> void
     end
 
     class Tracer

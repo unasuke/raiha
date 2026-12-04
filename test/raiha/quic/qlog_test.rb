@@ -189,6 +189,18 @@ class RaihaQUICQlogTest < Minitest::Test
     assert_raises(ArgumentError) { QUIC::Qlog::Budget.new(max_bytes: 0) }
   end
 
+  # What the traces spent comes back when it is given back, and no more
+  # than they spent.
+  def test_a_budget_given_back
+    budget = QUIC::Qlog::Budget.new(max_bytes: 100)
+    budget.spend(60)
+    budget.refund(20)
+    assert_equal [40, 60], [budget.spent, budget.left]
+    [-1, 41, 1.0, nil].each { |bytes| assert_raises(ArgumentError) { budget.refund(bytes) } }
+    budget.refund(40)
+    assert_equal 0, budget.spent
+  end
+
   # A layer above QUIC writes its events into the same trace, at the time
   # of the event before them, and names its schema.
   def test_events_of_a_layer_above

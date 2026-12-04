@@ -6,9 +6,10 @@ module Raiha::QUIC
   # qlog (draft-ietf-quic-qlog-main-schema-13 and quic-events-12).
   module Qlog
     # The bytes the traces given it may write together. What they write is
-    # spent and never comes back: once it is gone, they all stop, and a
-    # trace begun after writes nothing. A Ractor does not share it, so
-    # each worker has its own.
+    # spent until whoever gave them the budget gives it back, as the runtime
+    # does once the file of a trace has gone: nothing comes back by itself.
+    # Once it is gone, they all stop, and a trace begun after writes
+    # nothing. A Ractor does not share it, so each worker has its own.
     class Budget
       attr_reader :max_bytes, :spent
 
@@ -23,6 +24,12 @@ module Raiha::QUIC
       # A trace wrote `bytes`, which it has made sure are left.
       def spend(bytes)
         @spent += bytes
+      end
+
+      # Gives back `bytes` the traces spent, no more than they did.
+      def refund(bytes)
+        raise ArgumentError, "bytes is an Integer from 0 to #{@spent}, not #{bytes.inspect}" unless bytes.is_a?(Integer) && bytes.between?(0, @spent)
+        @spent -= bytes
       end
     end
 

@@ -33,6 +33,8 @@ module Raiha::Runtime
       def left = @lock.synchronize { super }
 
       def spend(bytes) = @lock.synchronize { super }
+
+      def refund(bytes) = @lock.synchronize { super }
     end
   end
 end
