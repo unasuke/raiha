@@ -2,8 +2,8 @@
 # writing a qlog of its connection to tmp/raiha-example-qlog: the
 # handshake and an echo on a stream, as in high_level_loopback.rb. Each
 # trace is a JSON-SEQ file (.sqlog), which qvis and other qlog tools read:
-# the server's named by the connection ID the client first chose, the
-# client's by the time it connected.
+# the server's named by 16 random hex digits it picks, the client's by
+# the time it connected.
 #
 # Usage:
 #   bundle exec ruby -Ilib examples/qlog_output.rb

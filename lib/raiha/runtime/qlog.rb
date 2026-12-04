@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "securerandom"
 
 module Raiha::Runtime
   # The qlog of the connections of a client or a server of the runtime, a
@@ -19,12 +20,16 @@ module Raiha::Runtime
   # another Qlog or process sharing the directory is writing, is neither
   # taken away nor counted.
   #
-  # A server's file is named by a connection ID the client chose, so
-  # whoever can write to the directory could put a FIFO or a symbolic link
-  # there under that name first. Files are opened without following links
-  # and without waiting, and used only when they are regular files; a trace
-  # whose file cannot be had so is dropped, and so is one whose file cannot
-  # be written, the disk full, say, rather than stop the driver.
+  # A server's file is named by 16 random hex digits the Qlog picks, which
+  # nothing on the wire shows, and a client's by the time it connected. A
+  # name may still be taken, by another process or a client of the same
+  # microsecond, and whoever can write to the directory could put a FIFO or
+  # a symbolic link there first. A trace creates its file and never opens
+  # one already there, whatever it is; that the file is not a link, is not
+  # waited on and is a regular file is checked as well, a guard should the
+  # creation ever change. A trace whose file cannot be had so is dropped,
+  # and so is one whose file cannot be written, the disk full, say, rather
+  # than stop the driver.
   class Qlog
     BUDGET = 1024 * 1024 * 1024
     MAX_FILES = 4096
@@ -44,6 +49,9 @@ module Raiha::Runtime
         @over = false
         @size = 0
         @dropped = false
+        # The trace has had a file of its own, which it may have closed or
+        # dropped since.
+        @opened = false
         # The file has been closed for good, the connection over.
         @done = false
       end
@@ -85,8 +93,13 @@ module Raiha::Runtime
         end
       end
 
-      # The path, unless the trace is dropped and its file not its own.
-      def kept_path = (@path unless @dropped)
+      # Whether the trace has had a file of its own: what is at its path
+      # otherwise, if anything, is someone else's.
+      def opened? = @opened
+
+      # The path, once the trace has had its file, and unless it is dropped
+      # since.
+      def kept_path = (@path if opened? && !@dropped)
 
       # What the tracer has written since, and whether the connection was
       # over by then: for `put`, which may come later, so that the file is
@@ -118,16 +131,22 @@ module Raiha::Runtime
         true
       end
 
-      # The file, a regular one held under an exclusive lock while the trace
-      # writes it; nil, and the trace dropped, when it cannot be had so. A
-      # file closed once the connection was over is not opened again, lest
-      # one rotation took away be made anew.
+      # The file, created for the trace, a regular one held under an
+      # exclusive lock while the trace writes it; nil, and the trace dropped,
+      # when it cannot be had so, as when something is already there under
+      # its name. A file closed once the connection was over is not opened
+      # again, lest one rotation took away be made anew.
       private def open_locked
         return nil if @dropped || @done
-        flags = File::WRONLY | File::APPEND | File::CREAT | File::NOFOLLOW | File::NONBLOCK
+        # EXCL is what keeps a trace out of what is already there;
+        # NOFOLLOW and the checks below are a second guard.
+        flags = File::WRONLY | File::APPEND | File::CREAT | File::EXCL | File::NOFOLLOW | File::NONBLOCK
         # A trace has what the peers said, which is no one else's to read.
         file = File.open(@path, flags, 0o600)
-        return file if file.stat.file? && file.flock(File::LOCK_EX | File::LOCK_NB)
+        if file.stat.file? && file.flock(File::LOCK_EX | File::LOCK_NB)
+          @opened = true
+          return file
+        end
         file.close
         @dropped = true
         nil
@@ -152,9 +171,9 @@ module Raiha::Runtime
     end
 
     # The trace of one connection as the runtime hands it on: its file,
-    # flushed when asked, and its path, nil once the trace is dropped. It
-    # gives nothing else of the Qlog or the Pending, whose other methods
-    # are the driver's.
+    # flushed when asked, and its path, nil until the trace has its file
+    # and once it is dropped. It gives nothing else of the Qlog or the
+    # Pending, whose other methods are the driver's.
     class Trace # :nodoc:
       def initialize(qlog, pending)
         @qlog = qlog
@@ -192,10 +211,10 @@ module Raiha::Runtime
 
     # A tracer of a connection seen from `vantage_point` (:client or
     # :server), in the file "<name>_<vantage point>.sqlog", and its Pending,
-    # to be told when the connection is over. A connection whose ALPN may
-    # be HTTP/3 names the schema of HTTP/3's events too, which an
-    # HTTP3::Qlog::Tracer over this one records.
-    def trace(vantage_point, name, tls_config:)
+    # to be told when the connection is over. Without `name`, the Qlog picks
+    # one. A connection whose ALPN may be HTTP/3 names the schema of HTTP/3's
+    # events too, which an HTTP3::Qlog::Tracer over this one records.
+    def trace(vantage_point, name = fresh_name, tls_config:)
       rotate
       pending = Pending.new(File.join(@dir, "#{name}_#{vantage_point}.sqlog"))
       @pending << pending
@@ -233,12 +252,16 @@ module Raiha::Runtime
     end
 
     # Lets go the traces `put` was done with, counting their files among
-    # those to take away.
+    # those to take away: those of the traces that had a file of their own,
+    # not those that could not open theirs, which are someone else's.
     def retire(done)
       @pending -= done
-      done.each { |pending| @closed << [pending.path, pending.size] }
+      done.each { |pending| @closed << [pending.path, pending.size] if pending.opened? }
       nil
     end
+
+    # A name of a trace no one can tell beforehand: 16 random hex digits.
+    private def fresh_name = SecureRandom.hex(8)
 
     # The qlog files already in the directory, oldest first, with their
     # sizes.

@@ -186,7 +186,8 @@ module Raiha::Runtime
       end
 
       # The absolute path of the qlog file of the connection; nil without a
-      # qlog, or once its trace is dropped.
+      # qlog, until its trace has opened the file, which `flush_qlog` does
+      # once there is something to write, or once the trace is dropped.
       def qlog_path = @qlog_trace&.path
 
       # :alpn, :quic_version, :cipher_suite (the IANA name) and

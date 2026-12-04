@@ -247,7 +247,30 @@ class RaihaRuntimeThreadedServerTest < Minitest::Test
       files.each do |path|
         records = File.binread(path).split("\x1e").reject(&:empty?).map { JSON.parse(_1) }
         assert_includes records.map { _1["name"] }, "quic:packet_received"
+        # Not named by the Original Destination Connection ID.
+        name = File.basename(path)
+        assert_match(/\A\h{16}_server\.sqlog\z/, name)
+        set = records.find { _1["name"] == "quic:parameters_set" && _1.dig("data", "owner") == "local" }
+        odcid = set.dig("data", "original_destination_connection_id")
+        assert_match(/\A\h{16}\z/, odcid)
+        refute_equal odcid, name.delete_suffix("_server.sqlog")
       end
+    end
+  end
+
+  # A server whose qlog draws the name of a file already there leaves that
+  # file as it is and answers still.
+  def test_a_qlog_name_already_taken
+    Dir.mktmpdir do |dir|
+      taken = File.join(dir, "taken_server.sqlog")
+      File.binwrite(taken, "earlier")
+      serving(method(:echoes), qlog_dir: dir) do |port, server|
+        server.instance_variable_get(:@qlog).define_singleton_method(:fresh_name) { "taken" }
+        assert_equal "ECHO:x", connect(port) { |session| echo(session, "x") }
+      end
+      # The connection drew the name taken and has no file of its own.
+      assert_equal ["taken_server.sqlog"], Dir.children(dir)
+      assert_equal "earlier", File.binread(taken)
     end
   end
 end
