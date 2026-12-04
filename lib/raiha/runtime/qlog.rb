@@ -419,8 +419,10 @@ module Raiha::Runtime
     end
 
     # Gives back what the traces spent on the file at `path`, which has
-    # gone, if anything.
+    # gone, if anything; a Qlog stopped leaves it in the ledger for the
+    # others of the budget.
     private def give_back(path)
+      return if @stopped
       bytes = @ledger.take(path) or return
       refund(bytes)
     end

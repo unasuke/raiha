@@ -541,6 +541,23 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A Qlog stopped as it miscounted leaves what its files took in the
+  # ledger, for another Qlog of the budget to give back.
+  def test_a_stopped_qlog_leaves_the_ledger
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 3600)
+      Runtime::Qlog::Ledger.of(budget).charge(File.join(dir, "miscounted_server.sqlog"), 1_000_000)
+      mine = kept_trace(qlog, "mine")
+      File.delete(mine.path)
+      assert_output(nil, /has stopped/) { qlog.send(:scan) }
+      assert_nil qlog.trace(:server, "later", tls_config: server_config)
+      assert_equal mine.size, budget.spent
+      Runtime::Qlog.new(dir, budget:)
+      assert_equal 0, budget.spent
+    end
+  end
+
   # A FIFO or a symbolic link in place of a file neither stops the Qlog nor
   # takes what it writes: a trace that cannot have a regular file of its
   # own is dropped, and an old file turned into something else stays.
