@@ -20,8 +20,10 @@ The servers of `Raiha::Runtime::Workers` are made in the block each worker runs,
 
 The files go in `qlog_dir` as an absolute path: a relative one is taken of the working directory when the server or client is made, and a later `Dir.chdir` does not move them.
 
-- A server's trace is `<connection ID>_server.sqlog`, named by the Destination Connection ID the client first chose, in hex.
+- A server's trace is `<hex>_server.sqlog`, named by 16 random hex digits the server picks.
 - A client's trace is `<time>_client.sqlog`, named by the UTC time the connection was tried, as `%Y%m%dT%H%M%S.%6N` (for example `20261116T112340.256879_client.sqlog`). Each address `Client.connect` tries has a trace of its own.
+
+To find the server's trace of a client's connection, match `original_destination_connection_id` in their `quic:parameters_set` events: the server's trace has it with `owner` `local`, the client's with `owner` `remote`.
 
 Files are created readable by their owner only (mode 0600), as they hold what the peers said. A trace writes only into a file it creates: when a file of the same name is already there, it writes nothing into that file and is dropped. A file is opened without following symbolic links and used only when it is a regular file, and it is held under an exclusive `flock` while its trace writes; a trace whose file cannot be had so is dropped. So is a trace whose file cannot be written, the disk full, say: its file is closed with what was written so far, and the server or client goes on.
 

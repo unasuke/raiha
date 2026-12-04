@@ -11,14 +11,15 @@ require "tmpdir"
 class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
   include RuntimeHTTP3
 
-  # Serves each request with `handler` on `host`, yielding the port.
+  # Serves each request with `handler` on `host`, yielding the port and
+  # the server.
   def serving(handler, host: "127.0.0.1", qlog_dir: nil)
     tls = h3_server_config
     server = Runtime::HTTP3::Server.new(config: QUIC::Config.new, tls_config: tls, keyring: server_keyring(config: tls), host:, port: 0,
       qlog_dir:)
     running = Fiber.schedule { server.run(&handler) }
     sleep 0.01 until server.local_address
-    yield server.local_address.fetch(1)
+    yield server.local_address.fetch(1), server
   ensure
     server&.stop(timeout: 1)
     sleep 0.01 while running&.alive?
@@ -192,6 +193,30 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
       handle, path = seen.fetch(0)
       refute_nil path
       assert_nil handle.qlog_path
+    end
+  end
+
+  # A server whose qlog draws the name of a file already there leaves that
+  # file as it is and answers still; the connection has no qlog path.
+  def test_a_qlog_name_already_taken
+    Dir.mktmpdir do |dir|
+      taken = File.join(dir, "taken_server.sqlog")
+      File.binwrite(taken, "earlier")
+      seen = []
+      flushed = keeping(seen) do |handle|
+        handle.flush_qlog
+        handle.qlog_path
+      end
+      status = nil
+      Sync do
+        serving(flushed, qlog_dir: dir) do |port, server|
+          server.instance_variable_get(:@server).instance_variable_get(:@qlog).define_singleton_method(:fresh_name) { "taken" }
+          status = client(port) { |http| http.get("/").status }
+        end
+      end
+      assert_equal 200, status
+      assert_nil seen.fetch(0).last
+      assert_equal "earlier", File.binread(taken)
     end
   end
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "securerandom"
 
 module Raiha::Runtime
   # The qlog of the connections of a client or a server of the runtime, a
@@ -19,9 +20,11 @@ module Raiha::Runtime
   # another Qlog or process sharing the directory is writing, is neither
   # taken away nor counted.
   #
-  # A server's file is named by a connection ID the client chose, so
-  # whoever can write to the directory could put a FIFO or a symbolic link
-  # there under that name first. A trace creates its file and never opens
+  # A server's file is named by 16 random hex digits the Qlog picks, which
+  # nothing on the wire shows, and a client's by the time it connected. A
+  # name may still be taken, by another process or a client of the same
+  # microsecond, and whoever can write to the directory could put a FIFO or
+  # a symbolic link there first. A trace creates its file and never opens
   # one already there, whatever it is; that the file is not a link, is not
   # waited on and is a regular file is checked as well, a guard should the
   # creation ever change. A trace whose file cannot be had so is dropped,
@@ -208,10 +211,10 @@ module Raiha::Runtime
 
     # A tracer of a connection seen from `vantage_point` (:client or
     # :server), in the file "<name>_<vantage point>.sqlog", and its Pending,
-    # to be told when the connection is over. A connection whose ALPN may
-    # be HTTP/3 names the schema of HTTP/3's events too, which an
-    # HTTP3::Qlog::Tracer over this one records.
-    def trace(vantage_point, name, tls_config:)
+    # to be told when the connection is over. Without `name`, the Qlog picks
+    # one. A connection whose ALPN may be HTTP/3 names the schema of HTTP/3's
+    # events too, which an HTTP3::Qlog::Tracer over this one records.
+    def trace(vantage_point, name = fresh_name, tls_config:)
       rotate
       pending = Pending.new(File.join(@dir, "#{name}_#{vantage_point}.sqlog"))
       @pending << pending
@@ -256,6 +259,9 @@ module Raiha::Runtime
       done.each { |pending| @closed << [pending.path, pending.size] if pending.opened? }
       nil
     end
+
+    # A name of a trace no one can tell beforehand: 16 random hex digits.
+    private def fresh_name = SecureRandom.hex(8)
 
     # The qlog files already in the directory, oldest first, with their
     # sizes.

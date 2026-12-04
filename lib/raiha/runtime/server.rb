@@ -27,8 +27,8 @@ module Raiha::Runtime
   # out the closing period; those left are closed with the application's
   # `error_code`. `run` returns then.
   #
-  # With `qlog_dir`, each connection has a qlog there, named by the
-  # Destination Connection ID the client first chose.
+  # With `qlog_dir`, each connection has a qlog there, named by 16 random
+  # hex digits the server picks.
   #
   # A `config` without max_transmit_size takes UDP::MAX_TRANSMIT, as the
   # socket sends the datagrams of a Transmit with GSO (UDP.batching), and
@@ -185,7 +185,7 @@ module Raiha::Runtime
       when Raiha::QUIC::Route::ClientHello
         @admitted.delete(route.handle)
         advance_ticket_keys
-        tracer, pending = @qlog&.trace(:server, route.handle.original_destination_connection_id.unpack1("H*"), tls_config: @tls_config)
+        tracer, pending = @qlog&.trace(:server, tls_config: @tls_config)
         connection = endpoint.accept(route.handle, tls_config: @tls_config, keyring: @keyring, now:, tracer:, anti_replay: @anti_replay,
           app_early_data_context: @app_early_data_context)
         qlog = @qlog

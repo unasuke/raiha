@@ -14,6 +14,13 @@ class RaihaRuntimeQlogTest < Minitest::Test
   # The records of a JSON Text Sequence.
   def records(path) = File.binread(path).split("\x1e").reject(&:empty?).map { JSON.parse(_1) }
 
+  # The Original Destination Connection ID of the connection of a trace,
+  # set by `owner`.
+  def original_destination_connection_id(path, owner)
+    set = records(path).find { _1["name"] == "quic:parameters_set" && _1.dig("data", "owner") == owner }
+    set.dig("data", "original_destination_connection_id")
+  end
+
   def test_a_file_for_each_connection_at_each_end
     Dir.mktmpdir do |dir|
       Sync do
@@ -37,7 +44,15 @@ class RaihaRuntimeQlogTest < Minitest::Test
       server_files = Dir[File.join(dir, "server", "*_server.sqlog")]
       client_files = Dir[File.join(dir, "client", "*_client.sqlog")]
       assert_equal [1, 1], [server_files.size, client_files.size]
-      assert_match(/\A\h{16,40}_server\.sqlog\z/, File.basename(server_files.first))
+      # The server names its file by none of the connection's IDs; the
+      # traces of the two ends meet at the Original Destination Connection
+      # ID.
+      name = File.basename(server_files.first)
+      assert_match(/\A\h{16}_server\.sqlog\z/, name)
+      odcid = original_destination_connection_id(server_files.first, "local")
+      assert_match(/\A\h{16}\z/, odcid)
+      refute_equal odcid, name.delete_suffix("_server.sqlog")
+      assert_equal odcid, original_destination_connection_id(client_files.first, "remote")
       [server_files.first, client_files.first].zip(%w[server client]).each do |path, vantage_point|
         header, *events = records(path)
         assert_equal vantage_point, header.dig("trace", "vantage_point", "type")
