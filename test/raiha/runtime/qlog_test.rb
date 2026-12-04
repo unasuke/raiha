@@ -44,9 +44,9 @@ class RaihaRuntimeQlogTest < Minitest::Test
       server_files = Dir[File.join(dir, "server", "*_server.sqlog")]
       client_files = Dir[File.join(dir, "client", "*_client.sqlog")]
       assert_equal [1, 1], [server_files.size, client_files.size]
-      # The server names its file by none of the connection's IDs; the
-      # traces of the two ends meet at the Original Destination Connection
-      # ID.
+      # The server does not name its file by the Original Destination
+      # Connection ID, which the client's Initial shows; the traces of the
+      # two ends meet at it.
       name = File.basename(server_files.first)
       assert_match(/\A\h{16}_server\.sqlog\z/, name)
       odcid = original_destination_connection_id(server_files.first, "local")
@@ -212,6 +212,8 @@ class RaihaRuntimeQlogTest < Minitest::Test
   # file as its own: rotation leaves it to whoever wrote it.
   def test_a_file_not_opened_is_not_counted
     Dir.mktmpdir do |dir|
+      # Made while the directory is empty, the Qlog counts no file of its
+      # own, so what its rotation takes away is what `retire` counted.
       qlog = Runtime::Qlog.new(dir, max_files: 1)
       other = Runtime::Qlog.new(dir)
       _, theirs = other.trace(:server, "a", tls_config: server_config)

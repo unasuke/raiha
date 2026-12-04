@@ -247,7 +247,7 @@ class RaihaRuntimeThreadedServerTest < Minitest::Test
       files.each do |path|
         records = File.binread(path).split("\x1e").reject(&:empty?).map { JSON.parse(_1) }
         assert_includes records.map { _1["name"] }, "quic:packet_received"
-        # Named by none of the connection's IDs.
+        # Not named by the Original Destination Connection ID.
         name = File.basename(path)
         assert_match(/\A\h{16}_server\.sqlog\z/, name)
         set = records.find { _1["name"] == "quic:parameters_set" && _1.dig("data", "owner") == "local" }
@@ -268,6 +268,8 @@ class RaihaRuntimeThreadedServerTest < Minitest::Test
         server.instance_variable_get(:@qlog).define_singleton_method(:fresh_name) { "taken" }
         assert_equal "ECHO:x", connect(port) { |session| echo(session, "x") }
       end
+      # The connection drew the name taken and has no file of its own.
+      assert_equal ["taken_server.sqlog"], Dir.children(dir)
       assert_equal "earlier", File.binread(taken)
     end
   end
