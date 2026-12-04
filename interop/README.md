@@ -143,7 +143,7 @@ issue on this.
 
 ### The stand-in simulator
 
-The sim-less compose carries raiha against itself only. The endpoints of the other implementations set their routes through the simulator, `.2` of each network, and their clients wait for it to listen on port 57832, neither of which that compose has. Where the ns-3 simulator does not run either, as under rootless podman, `interop/quic-interop-runner.stand-in.yml` puts a stand-in in its place: `interop/sim` forwards between the two networks at the simulator's addresses with plain Linux routing, captures both sides under the names the runner reads, and listens on 57832, with no delay, bandwidth or loss. Both are copied from http3-ruby's `test/interop` (unasuke/http3-ruby). raiha's endpoint takes it as it takes the ns-3 simulator.
+The sim-less compose carries raiha against itself only. The endpoints of the other implementations set their routes through the simulator, `.2` of each network, and their clients wait for it to listen on port 57832, neither of which that compose has. Where the ns-3 simulator does not run either, as under rootless podman, `interop/quic-interop-runner.stand-in.yml` puts a stand-in in its place: `interop/sim` forwards between the two networks at the simulator's addresses with plain Linux routing, captures both sides under the names the runner reads, and listens on 57832, with no delay, bandwidth or loss. Both are copied from http3-ruby's `test/interop` (unasuke/http3-ruby), the stand-in's tcpdump with `--immediate-mode` added, as raiha's handshake is over before the kernel hands the packets over otherwise. raiha's endpoint takes it as it takes the ns-3 simulator.
 
 `COMPOSE=stand-in` has `interop/run_interop_runner.sh` build the stand-in (`raiha-interop-sim`) and run the runner on that compose; under podman it also keeps a container up on a network of its own through the run, as pasta, which carries the bridge networks, cannot otherwise be stopped and started again under Ubuntu's AppArmor profile. The implementations to run against need to be in the clone's `implementations_quic.json` with the role they take:
 
@@ -223,8 +223,9 @@ client and the server. That takes Docker Engine 28.1 or later, for its
 `interface_name:`, and Wireshark 4.4 or later for the runner's `tshark`.
 Under the docker shim of podman 5.x, the compose errors out at
 `interface_name:`, and with those lines stripped the simulator's
-container starts but passes no packets on, so CI stays on the sim-less
-compose.
+container starts but passes no packets on, so the local runs and the
+CI job of `ci.yml` stay on the sim-less compose; `interop.yml` runs this
+compose on GitHub's hosted runner, with Docker.
 
 `run_endpoint.sh` does what the simulator's endpoint image does in its
 `setup.sh`: the routes to `193.167.0.0/16` and `fd00:cafe:cafe::/48` go

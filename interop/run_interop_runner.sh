@@ -15,11 +15,12 @@
 #                         podman.
 #
 # The runner brings the compose up again and again but never takes it
-# down, so its containers and network outlive it. The compose pins its
-# network to 193.167.0.0/16, as trace.py fixes the addresses of the
-# client and the server; the network another run left there, of this
-# checkout or another, of the sim-less compose or the one with the
-# simulator, is in the way of the next run's. So before the run, the
+# down, so its containers and network outlive it. The composes pin their
+# networks to 193.167.x.x (the sim-less one to 193.167.0.0/16, the
+# stand-in's to 193.167.0.0/24 and 193.167.100.0/24), as trace.py fixes
+# the addresses of the client and the server; the network another run
+# left there, of this checkout or another, of the sim-less compose or the
+# one with the simulator, is in the way of the next run's. So before the run, the
 # networks on 193.167.x.x go, with the stopped containers on them and
 # those of the names the compose gives (sim, client, server), and after
 # it, those of this run go the same way. A container still running is
