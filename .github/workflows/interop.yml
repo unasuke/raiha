@@ -25,7 +25,7 @@ jobs:
     env:
       PEERS: ngtcp2 quic-go quiche neqo aioquic picoquic lsquic s2n-quic quinn
     steps:
-      # The other implementations' images run privileged: nothing to push
+      # The job runs the other implementations' images: nothing to push
       # with is left in .git.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,6 +80,11 @@ jobs:
           clients=$(ruby "$results" peers implementations_quic.json client $PEERS)
           # shellcheck disable=SC2086
           servers=$(ruby "$results" peers implementations_quic.json server $PEERS)
+          # An empty -s or -c is all the runner lists, not none.
+          if [ -z "$clients" ] || [ -z "$servers" ]; then
+            echo "no peer as a client ($clients) or as a server ($servers)" >&2
+            exit 1
+          fi
           python run.py -s raiha -c "raiha,$clients" -t "$tests" --log-dir logs-server -j result-server.json -d || true
           python run.py -s "$servers" -c raiha -t "$tests" --log-dir logs-client -j result-client.json -d || true
           test -f result-server.json
@@ -145,8 +150,8 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true
 
   # Tells the demo repository to take this run's results, failed or not;
-  # a run cancelled by a newer one has none to take. The token is of the
-  # GitHub App ci.yml's dispatch-demo uses.
+  # a run cancelled, by a newer one, say, sends nothing. The token is of
+  # the GitHub App the demo's dispatches go through.
   dispatch:
     needs: interop
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository_owner == 'unasuke' }}
