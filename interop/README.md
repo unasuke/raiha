@@ -20,7 +20,9 @@ interop/
 │   ├── common.rb         # what the client and the server share
 │   ├── server.rb / client.rb              # hq-interop
 │   └── http3_server.rb / http3_client.rb  # http3
-├── quic-interop-runner.no-sim.yml
+├── quic-interop-runner.no-sim.yml     # raiha against itself, no simulator
+├── quic-interop-runner.stand-in.yml   # the runner's, with sim/ for ns-3
+├── sim/                               # the stand-in simulator
 ├── run_interop_runner.sh
 └── README.md
 ```
@@ -137,6 +139,20 @@ ends the run. Listed and read as `p.quic.scid`, it succeeds between
 raiha and itself (checked 2026-10-22, runner at `1d6f655`). Before
 adding it back to the job, check the runner upstream for a fix or an
 issue on this.
+
+### The stand-in simulator
+
+The sim-less compose carries raiha against itself only. The endpoints of the other implementations set their routes through the simulator, `.2` of each network, and their clients wait for it to listen on port 57832, neither of which that compose has. Where the ns-3 simulator does not run either, as under rootless podman, `interop/quic-interop-runner.stand-in.yml` puts a stand-in in its place: `interop/sim` forwards between the two networks at the simulator's addresses with plain Linux routing, captures both sides under the names the runner reads, and listens on 57832, with no delay, bandwidth or loss. Both are copied from http3-ruby's `test/interop` (unasuke/http3-ruby). raiha's endpoint takes it as it takes the ns-3 simulator.
+
+`COMPOSE=stand-in` has `interop/run_interop_runner.sh` build the stand-in (`raiha-interop-sim`) and run the runner on that compose; under podman it also keeps a container up on a network of its own through the run, as pasta, which carries the bridge networks, cannot otherwise be stopped and started again under Ubuntu's AppArmor profile. The implementations to run against need to be in the clone's `implementations_quic.json` with the role they take:
+
+```sh
+COMPOSE=stand-in PYTHON=$PWD/tmp/quic-interop-runner/.venv/bin/python \
+  interop/run_interop_runner.sh -s raiha -c raiha,ngtcp2,quic-go -t handshake,transfer,http3 \
+  --log-dir logs-server -j result-server.json
+```
+
+The testcases of loss, corruption, delay and bandwidth run as they would with no loss and no delay, so their results say nothing of those conditions.
 
 ## Supported testcases
 
