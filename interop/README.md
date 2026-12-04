@@ -127,7 +127,7 @@ later. The sim-less compose pins the containers to
 hardcodes) and sets `NETWORK_SIMULATOR=none`, under which each
 endpoint captures its own trace with tcpdump (`run_endpoint.sh`).
 
-The CI job `next-interop-runner` runs the ten above. versionnegotiation
+The CI job `interop-runner` of `ci.yml` runs the ten above. versionnegotiation
 is implemented on both sides but left out, as the runner cannot run it
 yet: `testcases_quic.py` defines `TestCaseVersionNegotiation` but
 leaves it out of `TESTCASES_QUIC`, so `-t` does not take it, and its
