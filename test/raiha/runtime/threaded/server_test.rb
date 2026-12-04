@@ -1,6 +1,7 @@
 require "test_helper"
 require "support/threaded_owner"
 require "json"
+require "timeout"
 require "tmpdir"
 
 # The server of the runtime on threads against the client on threads on the
@@ -254,6 +255,34 @@ class RaihaRuntimeThreadedServerTest < Minitest::Test
         odcid = set.dig("data", "original_destination_connection_id")
         assert_match(/\A\h{16}\z/, odcid)
         refute_equal odcid, name.delete_suffix("_server.sqlog")
+      end
+    end
+  end
+
+  # A server whose qlog budget is gone writes the qlog of its connections
+  # again once the files that took it are deleted.
+  def test_a_qlog_traced_again
+    Dir.mktmpdir do |dir|
+      budget = Threaded::Budget.new(max_bytes: 4096)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
+      serving(method(:echoes), qlog_dir: dir) do |port, server|
+        server.instance_variable_set(:@qlog, qlog)
+        connect = lambda do
+          assert_equal "ECHO:x", connect(port) { |session| echo(session, "x") }
+          Timeout.timeout(5) { sleep 0.01 until qlog.instance_variable_get(:@pending).empty? }
+        end
+        connect.call
+        spent = Dir[File.join(dir, "*.sqlog")]
+        assert_equal 1, spent.size
+        budget.spend(budget.left)
+        connect.call
+        assert_equal spent, Dir[File.join(dir, "*.sqlog")]
+        File.delete(*spent)
+        connect.call
+        again = Dir[File.join(dir, "*.sqlog")]
+        assert_equal 1, again.size
+        header = JSON.parse(File.binread(again.fetch(0)).split("\x1e").reject(&:empty?).first)
+        assert_equal "server", header.dig("trace", "vantage_point", "type")
       end
     end
   end

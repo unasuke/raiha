@@ -350,6 +350,166 @@ class RaihaRuntimeQlogTest < Minitest::Test
     end
   end
 
+  # A trace of `qlog` named `name`, written and done with: its file stays
+  # spent on.
+  def kept_trace(qlog, name)
+    _, pending = qlog.trace(:server, name, tls_config: server_config)
+    pending.over!
+    qlog.flush
+    pending
+  end
+
+  # What was spent on a file something else deleted comes back when a
+  # trace next begins; what a file of an earlier run, or one of another
+  # budget, took was never spent, and nothing comes back for it.
+  def test_a_file_deleted_elsewhere_gives_back
+    Dir.mktmpdir do |dir|
+      earlier = File.join(dir, "earlier_server.sqlog")
+      File.binwrite(earlier, "x" * 100)
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
+      theirs = kept_trace(Runtime::Qlog.new(dir, budget: QUIC::Qlog::Budget.new(max_bytes: 1_000_000)), "theirs")
+      mine = kept_trace(qlog, "mine")
+      [earlier, theirs.path, mine.path].each { File.delete(_1) }
+      _, latest = qlog.trace(:server, "latest", tls_config: server_config)
+      assert_equal latest.size, budget.spent
+    end
+  end
+
+  # A Qlog let go, as a client's is after its connection, leaves what its
+  # files took to the next Qlog of the same budget.
+  def test_a_qlog_let_go
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      gone = kept_trace(Runtime::Qlog.new(dir, budget:), "gone")
+      File.delete(gone.path)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
+      assert_equal 0, budget.spent
+      kept_trace(qlog, "next")
+    end
+  end
+
+  # A file the rotation could not take away, as another writer held it,
+  # gives back what it took once it has gone.
+  def test_a_file_held_gives_back_later
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, max_files: 1, scan_interval: 0)
+      held = kept_trace(qlog, "held")
+      File.open(held.path) do |file|
+        file.flock(File::LOCK_EX)
+        kept_trace(qlog, "while")
+      end
+      assert File.exist?(held.path)
+      File.delete(held.path)
+      _, latest = qlog.trace(:server, "latest", tls_config: server_config)
+      assert_equal latest.size, budget.spent
+    end
+  end
+
+  # A file deleted while its trace writes it stays spent on until the
+  # trace is done with.
+  def test_a_file_deleted_while_written
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
+      _, writing = qlog.trace(:server, "writing", tls_config: server_config)
+      qlog.flush
+      File.delete(writing.path)
+      _, other = qlog.trace(:server, "other", tls_config: server_config)
+      assert_equal writing.size + other.size, budget.spent
+      writing.over!
+      qlog.flush
+      assert_equal other.size, budget.spent
+    end
+  end
+
+  # Once the directory is looked at again, a file deleted elsewhere is no
+  # longer counted, and the rotation takes away no more than it must.
+  def test_a_file_deleted_elsewhere_is_not_counted
+    Dir.mktmpdir do |dir|
+      old = Array.new(3) do |i|
+        File.join(dir, "old#{i}_server.sqlog").tap do |path|
+          File.binwrite(path, "x")
+          File.utime(Time.at(1_000 + i), Time.at(1_000 + i), path)
+        end
+      end
+      qlog = Runtime::Qlog.new(dir, max_files: 3, scan_interval: 0)
+      File.delete(old.last)
+      qlog.trace(:server, "new", tls_config: server_config)
+      assert_equal old.first(2), old.select { File.exist?(_1) }
+    end
+  end
+
+  # The directory is looked at no more than once a scan interval: a trace
+  # begun soon after does not find a file deleted elsewhere.
+  def test_the_scan_interval
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 3600)
+      mine = kept_trace(qlog, "mine")
+      File.delete(mine.path)
+      _, latest = qlog.trace(:server, "latest", tls_config: server_config)
+      assert_equal mine.size + latest.size, budget.spent
+    end
+  end
+
+  # A directory that cannot be read leaves what was known: nothing comes
+  # back, and no error reaches the driver.
+  def test_a_directory_that_cannot_be_read
+    skip "root reads any directory" if Process.uid.zero?
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 1_000_000)
+      qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
+      mine = kept_trace(qlog, "mine")
+      begin
+        File.chmod(0o000, dir)
+        qlog.trace(:server, "blind", tls_config: server_config)
+      ensure
+        File.chmod(0o700, dir)
+      end
+      assert_equal mine.size, budget.spent - qlog.instance_variable_get(:@pending).sum(&:size)
+      assert_equal [[mine.path, mine.size]], qlog.instance_variable_get(:@closed)
+    end
+  end
+
+  # A server whose qlog budget is gone writes the qlog of its connections
+  # again once the files that took it are deleted.
+  def test_a_server_traces_again
+    Dir.mktmpdir do |dir|
+      budget = QUIC::Qlog::Budget.new(max_bytes: 4096)
+      Sync do
+        tls = server_config
+        server = Runtime::Server.new(config: QUIC::Config.new, tls_config: tls, keyring: server_keyring(config: tls), host: "127.0.0.1",
+          port: 0, qlog_dir: dir)
+        qlog = Runtime::Qlog.new(dir, budget:, scan_interval: 0)
+        server.instance_variable_set(:@qlog, qlog)
+        running = Fiber.schedule { server.run { |session| session.each_stream { |stream| (stream << stream.read).close_write } } }
+        sleep 0.01 until server.local_address
+        connect = lambda do
+          tls = client_config
+          Runtime::Client.connect("127.0.0.1", server.local_address.fetch(1), config: QUIC::Config.new, tls_config: tls,
+            keyring: client_keyring(config: tls), server_name: "localhost") { |session| (session.open_stream << "x").tap(&:close_write).read }
+          Timeout.timeout(5) { sleep 0.01 until qlog.instance_variable_get(:@pending).empty? }
+        end
+        connect.call
+        spent = Dir[File.join(dir, "*.sqlog")]
+        assert_equal 1, spent.size
+        budget.spend(budget.left)
+        connect.call
+        assert_equal spent, Dir[File.join(dir, "*.sqlog")]
+        File.delete(*spent)
+        connect.call
+        again = Dir[File.join(dir, "*.sqlog")]
+        assert_equal 1, again.size
+        assert_equal "server", records(again.fetch(0)).first.dig("trace", "vantage_point", "type")
+      ensure
+        server&.stop(timeout: 1)
+        sleep 0.01 while running&.alive?
+      end
+    end
+  end
+
   # A FIFO or a symbolic link in place of a file neither stops the Qlog nor
   # takes what it writes: a trace that cannot have a regular file of its
   # own is dropped, and an old file turned into something else stays.

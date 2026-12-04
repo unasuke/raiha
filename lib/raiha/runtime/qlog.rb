@@ -8,17 +8,22 @@ module Raiha::Runtime
   # file of its own for each in one directory. A trace writes to memory, as
   # a call into the core never waits, and what it wrote goes to its file
   # when the driver's owner flushes after its turn. The traces of a worker,
-  # a Ractor, all draw on one QUIC::Qlog::Budget, 1 GiB, however many
-  # connections it has had: what it has spent does not come back.
+  # a Ractor, all draw on one QUIC::Qlog::Budget, 1 GiB, which what a file
+  # took comes back to once the file has gone: at once when the rotation
+  # takes it away, and when the directory is next looked at when something
+  # else does. A Ledger kept for the budget has what each file took, so
+  # that a Qlog let go, as a client's is after its connection, leaves it
+  # for the next one of the Ractor.
   #
   # The files of the directory are kept to `max_bytes` (1 GiB) and
-  # `max_files` (4,096) together, those of earlier runs included: before a
-  # new trace begins, the oldest files not being written are taken away.
-  # The directory is looked at once; after that, what the Qlog itself has
-  # closed is all it counts. A trace holds its file under an exclusive
+  # `max_files` (4,096) together, those of earlier runs and of other
+  # writers included: before a new trace begins, the oldest files not
+  # being written are taken away. The directory is looked at then, at
+  # most once a `scan_interval` (a second); in between, what the Qlog has
+  # closed since is all it adds. A trace holds its file under an exclusive
   # flock while it writes, and a file whose lock cannot be had, which
-  # another Qlog or process sharing the directory is writing, is neither
-  # taken away nor counted.
+  # another Qlog or process sharing the directory is writing, is not taken
+  # away.
   #
   # A server's file is named by 16 random hex digits the Qlog picks, which
   # nothing on the wire shows, and a client's by the time it connected. A
@@ -33,6 +38,7 @@ module Raiha::Runtime
   class Qlog
     BUDGET = 1024 * 1024 * 1024
     MAX_FILES = 4096
+    SCAN_INTERVAL = 1
 
     # What one trace has written and not yet put in its file: the IO its
     # tracer writes to.
@@ -212,6 +218,9 @@ module Raiha::Runtime
       # What was spent on the file at `path`, counted no more: for the
       # budget to be given back once; nil when nothing was.
       def take(path) = @lock.synchronize { @charged.delete(path) }
+
+      # The paths in `dir` something was spent on.
+      def paths(dir) = @lock.synchronize { @charged.keys.select { |path| File.dirname(path) == dir } }
     end
 
     # The budget of the traces of the current Ractor.
@@ -223,20 +232,23 @@ module Raiha::Runtime
 
     # A relative `dir` is of the working directory now, so that the paths
     # of the traces stay right when it changes later.
-    def initialize(dir, budget: Qlog.budget, max_bytes: BUDGET, max_files: MAX_FILES)
+    def initialize(dir, budget: Qlog.budget, max_bytes: BUDGET, max_files: MAX_FILES, scan_interval: SCAN_INTERVAL)
       @dir = File.expand_path(dir)
       FileUtils.mkdir_p(@dir)
       @budget = budget
       @ledger = Ledger.of(budget)
       @max_bytes = max_bytes
       @max_files = max_files
+      @scan_interval = scan_interval
       @pending = [] #: Array[Pending]
       # One writer of the files at a time: a write may yield to another
       # fiber, which would otherwise put what it took before what is being
-      # written.
+      # written, or look at the directory while a trace is let go.
       @writing = Thread::Mutex.new
       # The files no trace writes to, oldest first, with their sizes.
-      @closed = files_by_age
+      @closed = [] #: Array[[String, Integer]]
+      @scanned_at = now
+      scan
     end
 
     # A tracer of a connection seen from `vantage_point` (:client or
@@ -245,7 +257,10 @@ module Raiha::Runtime
     # one. A connection whose ALPN may be HTTP/3 names the schema of HTTP/3's
     # events too, which an HTTP3::Qlog::Tracer over this one records.
     def trace(vantage_point, name = fresh_name, tls_config:)
-      rotate
+      @writing.synchronize do
+        scan if now - @scanned_at >= @scan_interval
+        rotate
+      end
       pending = Pending.new(File.join(@dir, "#{name}_#{vantage_point}.sqlog"))
       @pending << pending
       event_schemas = tls_config.alpn.include?("h3") ? [Raiha::HTTP3::Qlog::EVENT_SCHEMA] : [] #: Array[String]
@@ -315,20 +330,50 @@ module Raiha::Runtime
     # A name of a trace no one can tell beforehand: 16 random hex digits.
     private def fresh_name = SecureRandom.hex(8)
 
-    # The qlog files already in the directory, oldest first, with their
-    # sizes.
-    private def files_by_age
-      files = Dir.glob(File.join(@dir, "*.sqlog")).filter_map do |path|
-        stat = File.stat(path)
-        next nil unless stat.file?
-        [path, stat] #: [String, File::Stat]
-      rescue SystemCallError
-        nil
+    # Looks at the directory again: the qlog files there no trace of the
+    # Qlog writes become those to take away, oldest first, with their
+    # sizes, and what was spent on a file of the ledger that has gone comes
+    # back. Only a file found missing has gone: when the directory cannot
+    # be read, what was known stays, and a file that cannot be looked at is
+    # still there.
+    private def scan
+      @scanned_at = now
+      names = children or return
+      writing = @pending.map(&:path)
+      found = {} #: Hash[String, File::Stat]
+      unknown = [] #: Array[String]
+      names.each do |name|
+        next unless name.end_with?(".sqlog")
+        path = File.join(@dir, name)
+        next if writing.include?(path)
+        begin
+          stat = File.stat(path)
+          found[path] = stat if stat.file?
+        rescue Errno::ENOENT
+          nil
+        rescue SystemCallError
+          unknown << path
+        end
       end
-      files.sort_by { |_, stat| stat.mtime }.map do |path, stat|
+      @closed = found.sort_by { |_, stat| stat.mtime }.map do |path, stat|
         [path, stat.size] #: [String, Integer]
       end
+      @ledger.paths(@dir).each do |path|
+        give_back(path) unless found.key?(path) || unknown.include?(path) || writing.include?(path)
+      end
     end
+
+    # The names in the directory, none once it has gone; nil when it cannot
+    # be read.
+    private def children
+      Dir.children(@dir)
+    rescue Errno::ENOENT
+      []
+    rescue SystemCallError
+      nil
+    end
+
+    private def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
     # Takes the oldest files no trace writes to away until one more file
     # fits within `max_files`, and what is there within `max_bytes`.
