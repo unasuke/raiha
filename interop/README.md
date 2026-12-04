@@ -163,6 +163,20 @@ The runner runs twice: raiha's server against the clients (raiha's own included)
 
 The artifact `quic-interop-runner` holds `result.json` and `logs/`, the logs of both runs, pcaps included, for seven days.
 
+### The published image
+
+On each push to main, `interop.yml` also builds this image and pushes it to GHCR as `ghcr.io/unasuke/raiha-interop`, tagged `latest` and `sha-<short SHA>` of the commit, whatever its interop run comes to, so that other projects can run raiha in quic-interop-runner without building it: in `implementations_quic.json`,
+
+```json
+"raiha": {
+  "image": "ghcr.io/unasuke/raiha-interop:latest",
+  "url": "https://github.com/unasuke/raiha",
+  "role": "both"
+}
+```
+
+A `sha-` tag pins a version; `latest` follows main, broken or not.
+
 ## Supported testcases
 
 The image runs raiha (`Raiha::QUIC`) with
