@@ -1,0 +1,108 @@
+# raiha against other QUIC implementations in quic-interop-runner, with
+# the runner's own compose and its ns-3 simulator. The results go to the
+# demo at raiha.unasuke.dev, which checks that a run comes from this file,
+# .github/workflows/interop.yml. ci.yml runs raiha against itself.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run of the same ref takes the place of one in progress, the
+# weekly run included; one taken away is started again by hand.
+concurrency:
+  group: interop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      PEERS: ngtcp2 quic-go quiche neqo aioquic picoquic lsquic s2n-quic quinn
+    steps:
+      # The other implementations' images run privileged: nothing to push
+      # with is left in .git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Outside the repository, so that it is not in the endpoint's build
+      # context.
+      - run: echo "RUNNER_DIR=$RUNNER_TEMP/quic-interop-runner" >> "$GITHUB_ENV"
+      # The runner's compose names its interfaces (interface_name), which
+      # takes Docker Engine 28.1 or later.
+      - run: docker version
+      # Wireshark >= 4.5.0 for the trace checks.
+      - run: |
+          sudo add-apt-repository -y ppa:wireshark-dev/nightly
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tshark
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      # For interop/results.rb.
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: '4.0'
+      - run: git clone --depth 1 https://github.com/quic-interop/quic-interop-runner "$RUNNER_DIR"
+      - run: python -m pip install -r "$RUNNER_DIR/requirements.txt"
+      - run: |
+          python - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path(os.environ["RUNNER_DIR"], "implementations_quic.json")
+          impls = json.loads(p.read_text())
+          impls["raiha"] = {
+              "image": "localhost/raiha-interop:latest",
+              "url": "https://github.com/unasuke/raiha",
+              "role": "both",
+          }
+          p.write_text(json.dumps(impls, indent=2))
+          PY
+      - run: docker build -t localhost/raiha-interop:latest -f interop/Dockerfile .
+      # raiha's server against the clients, then raiha's client against the
+      # servers (interop/results.rb has why not -i raiha), each of the
+      # others in the roles the runner lists it in. A push runs three
+      # testcases, the weekly and manual runs all of them. The runner exits
+      # with the number of tests that failed: only a run that wrote no
+      # result fails the job.
+      - working-directory: ${{ env.RUNNER_DIR }}
+        run: |
+          tests=handshake,transfer,http3
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            tests=onlyTests
+          fi
+          results="$GITHUB_WORKSPACE/interop/results.rb"
+          # shellcheck disable=SC2086
+          clients=$(ruby "$results" peers implementations_quic.json client $PEERS)
+          # shellcheck disable=SC2086
+          servers=$(ruby "$results" peers implementations_quic.json server $PEERS)
+          python run.py -s raiha -c "raiha,$clients" -t "$tests" --log-dir logs-server -j result-server.json -d || true
+          python run.py -s "$servers" -c raiha -t "$tests" --log-dir logs-client -j result-client.json -d || true
+          test -f result-server.json
+          test -f result-client.json
+      # The two runs in one result and one directory of logs, as the demo
+      # takes them, and the table of the result in the job's summary.
+      - if: always()
+        working-directory: ${{ env.RUNNER_DIR }}
+        run: |
+          mkdir -p artifact/logs
+          for logs in logs-server logs-client; do
+            if [ -d "$logs" ]; then
+              find "$logs" -mindepth 1 -maxdepth 1 -exec mv -t artifact/logs {} +
+            fi
+          done
+          if [ -f result-server.json ] && [ -f result-client.json ]; then
+            results="$GITHUB_WORKSPACE/interop/results.rb"
+            ruby "$results" merge result-server.json result-client.json artifact/result.json
+            ruby "$results" summary artifact/result.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quic-interop-runner
+          path: ${{ env.RUNNER_DIR }}/artifact
+          retention-days: 7

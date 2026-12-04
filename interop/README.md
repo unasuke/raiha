@@ -24,6 +24,7 @@ interop/
 ├── quic-interop-runner.stand-in.yml   # the runner's, with sim/ for ns-3
 ├── sim/                               # the stand-in simulator
 ├── run_interop_runner.sh
+├── results.rb                         # the two runs of interop.yml in one result
 └── README.md
 ```
 
@@ -153,6 +154,14 @@ COMPOSE=stand-in PYTHON=$PWD/tmp/quic-interop-runner/.venv/bin/python \
 ```
 
 The testcases of loss, corruption, delay and bandwidth run as they would with no loss and no delay, so their results say nothing of those conditions.
+
+### Against other implementations in CI
+
+`.github/workflows/interop.yml` runs raiha against ngtcp2, quic-go, quiche, neqo, aioquic, picoquic, lsquic, s2n-quic and quinn on each push to main, every Monday at 03:00 UTC and by hand (`workflow_dispatch`), with the runner's own compose and its ns-3 simulator, on GitHub's hosted runner. A push runs `handshake`, `transfer` and `http3`; the weekly and manual runs run every testcase (`-t onlyTests`), and no measurements. A newer run of the same ref cancels one in progress, so a weekly run cancelled by a push is to be started again by hand.
+
+The runner runs twice: raiha's server against the clients (raiha's own included), then raiha's client against the servers, each of the others in the roles `implementations_quic.json` lists it in. With `-i raiha` the runner would run the same pairs at once, but it fails before it writes its result. `interop/results.rb` picks the others by role, merges the two results into one table, raiha first on each side, with the pairs without raiha left null, and writes the table into the job's summary. A pair that fails does not fail the job, as the results are for showing; a run that writes no result does.
+
+The artifact `quic-interop-runner` holds `result.json` and `logs/`, the logs of both runs, pcaps included, for seven days.
 
 ## Supported testcases
 
