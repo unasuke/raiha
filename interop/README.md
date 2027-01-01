@@ -20,8 +20,11 @@ interop/
 │   ├── common.rb         # what the client and the server share
 │   ├── server.rb / client.rb              # hq-interop
 │   └── http3_server.rb / http3_client.rb  # http3
-├── quic-interop-runner.no-sim.yml
+├── quic-interop-runner.no-sim.yml     # raiha against itself, no simulator
+├── quic-interop-runner.stand-in.yml   # the runner's, with sim/ for ns-3
+├── sim/                               # the stand-in simulator
 ├── run_interop_runner.sh
+├── results.rb                         # the two runs of interop.yml in one result
 └── README.md
 ```
 
@@ -127,7 +130,7 @@ later. The sim-less compose pins the containers to
 hardcodes) and sets `NETWORK_SIMULATOR=none`, under which each
 endpoint captures its own trace with tcpdump (`run_endpoint.sh`).
 
-The CI job `next-interop-runner` runs the ten above. versionnegotiation
+The CI job `interop-runner` of `ci.yml` runs the ten above. versionnegotiation
 is implemented on both sides but left out, as the runner cannot run it
 yet: `testcases_quic.py` defines `TestCaseVersionNegotiation` but
 leaves it out of `TESTCASES_QUIC`, so `-t` does not take it, and its
@@ -137,6 +140,42 @@ ends the run. Listed and read as `p.quic.scid`, it succeeds between
 raiha and itself (checked 2026-10-22, runner at `1d6f655`). Before
 adding it back to the job, check the runner upstream for a fix or an
 issue on this.
+
+### The stand-in simulator
+
+The sim-less compose carries raiha against itself only. The endpoints of the other implementations set their routes through the simulator, `.2` of each network, and their clients wait for it to listen on port 57832, neither of which that compose has. Where the ns-3 simulator does not run either, as under rootless podman, `interop/quic-interop-runner.stand-in.yml` puts a stand-in in its place: `interop/sim` forwards between the two networks at the simulator's addresses with plain Linux routing, captures both sides under the names the runner reads, and listens on 57832, with no delay, bandwidth or loss. Both are copied from http3-ruby's `test/interop` (unasuke/http3-ruby), the stand-in's tcpdump with `--immediate-mode` added, as raiha's handshake is over before the kernel hands the packets over otherwise. raiha's endpoint takes it as it takes the ns-3 simulator.
+
+`COMPOSE=stand-in` has `interop/run_interop_runner.sh` build the stand-in (`raiha-interop-sim`) and run the runner on that compose; under podman it also keeps a container up on a network of its own through the run, as pasta, which carries the bridge networks, cannot otherwise be stopped and started again under Ubuntu's AppArmor profile. The implementations to run against need to be in the clone's `implementations_quic.json` with the role they take:
+
+```sh
+COMPOSE=stand-in PYTHON=$PWD/tmp/quic-interop-runner/.venv/bin/python \
+  interop/run_interop_runner.sh -s raiha -c raiha,ngtcp2,quic-go -t handshake,transfer,http3 \
+  --log-dir logs-server -j result-server.json
+```
+
+The testcases of loss, corruption, delay and bandwidth run as they would with no loss and no delay, so their results say nothing of those conditions.
+
+### Against other implementations in CI
+
+`.github/workflows/interop.yml` runs raiha against ngtcp2, quic-go, quiche, neqo, aioquic, picoquic, lsquic, s2n-quic and quinn on each push to main, every Monday at 03:00 UTC and by hand (`workflow_dispatch`), with the runner's own compose and its ns-3 simulator, on GitHub's hosted runner. A push runs `handshake`, `transfer` and `http3`; the weekly and manual runs run every testcase (`-t onlyTests`), and no measurements. A newer run of the same ref cancels one in progress, so a weekly run cancelled by a push is to be started again by hand.
+
+The runner runs twice: raiha's server against the clients (raiha's own included), then raiha's client against the servers, each of the others in the roles `implementations_quic.json` lists it in. With `-i raiha` the runner would run the same pairs at once, but it fails before it writes its result. `interop/results.rb` picks the others by role, merges the two results into one table, raiha first on each side, with the pairs without raiha left null, and writes the table into the job's summary. A pair that fails does not fail the job, as the results are for showing; a run that writes no result does.
+
+The artifact `quic-interop-runner` holds `result.json` and `logs/`, the logs of both runs, pcaps included, for seven days.
+
+### The published image
+
+On each push to main, `interop.yml` also builds this image and pushes it to GHCR as `ghcr.io/unasuke/raiha-interop`, tagged `latest` and `sha-<short SHA>` of the commit, whatever its interop run comes to, so that other projects can run raiha in quic-interop-runner without building it: in `implementations_quic.json`,
+
+```json
+"raiha": {
+  "image": "ghcr.io/unasuke/raiha-interop:latest",
+  "url": "https://github.com/unasuke/raiha",
+  "role": "both"
+}
+```
+
+A `sha-` tag pins a version; `latest` follows main, broken or not.
 
 ## Supported testcases
 
@@ -184,8 +223,9 @@ client and the server. That takes Docker Engine 28.1 or later, for its
 `interface_name:`, and Wireshark 4.4 or later for the runner's `tshark`.
 Under the docker shim of podman 5.x, the compose errors out at
 `interface_name:`, and with those lines stripped the simulator's
-container starts but passes no packets on, so CI stays on the sim-less
-compose.
+container starts but passes no packets on, so the local runs and the
+CI job of `ci.yml` stay on the sim-less compose; `interop.yml` runs this
+compose on GitHub's hosted runner, with Docker.
 
 `run_endpoint.sh` does what the simulator's endpoint image does in its
 `setup.sh`: the routes to `193.167.0.0/16` and `fd00:cafe:cafe::/48` go
