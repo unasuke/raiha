@@ -62,14 +62,18 @@ async def main(host, port, data_hex, alpn):
 # Connects twice, sending `data_hex` on a stream each time, the second
 # time with the ticket the first was given and the data in 0-RTT; prints,
 # for each connection, whether it resumed and 0-RTT was taken, with what
-# came back.
+# came back. The second connection starts in the version the first one
+# negotiated: the ticket is of that version (RFC 9369 section 5), and
+# aioquic leaves it unused in a connection that starts in another.
 async def resume(host, port, data_hex, alpn):
     tickets = []
+    version = None
     for attempt in range(2):
         config = QuicConfiguration(is_client=True, alpn_protocols=alpn)
         config.verify_mode = ssl.CERT_NONE
         if tickets:
             config.session_ticket = tickets[-1]
+            config.original_version = version
         async with connect(
             host,
             port,
@@ -91,6 +95,7 @@ async def resume(host, port, data_hex, alpn):
             print(f"CONNECTION resumed={resumed} early={early} data={data}", flush=True)
             # The tickets come after the handshake.
             await asyncio.sleep(0.2)
+            version = protocol._quic._version
 
 
 if __name__ == "__main__":
