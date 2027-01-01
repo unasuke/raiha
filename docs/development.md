@@ -87,7 +87,7 @@ How to build the image, run a local smoke test, and run the runner with or witho
 
 ## CI
 
-`.github/workflows/ci.yml` runs on Ruby 4.0, with one job each:
+`.github/workflows/ci.yml` runs on Ruby 4.0 and 4.1, `steep` on 4.0 alone, with one job each:
 
 - `unit`: `rake test:unit`.
 - `steep`: `rbs collection install` and `steep check`.

@@ -6,13 +6,16 @@ on:
 
 jobs:
   unit:
-    name: unit
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test:unit
 
@@ -29,21 +32,29 @@ jobs:
 
   interop-openssl:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test:interop:openssl
 
   interop-picotls:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: |
           sudo apt-get update
@@ -52,11 +63,15 @@ jobs:
 
   interop-quicgo:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: actions/setup-go@v7.1.0
         with:
@@ -66,22 +81,30 @@ jobs:
 
   interop-aioquic:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: astral-sh/setup-uv@v10.4.2
       - run: bundle exec rake test:interop:aioquic
 
   interop-quic-gem:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: |
           sudo apt-get update
@@ -90,11 +113,15 @@ jobs:
 
   interop-h3i:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       # Not @stable, which is force-pushed on each release of Rust: a commit
       # locked from it drops out of the branch's history.
@@ -111,11 +138,15 @@ jobs:
 
   interop-quiche-http3:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -128,21 +159,29 @@ jobs:
 
   interop-h3spec:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test:interop:h3spec
 
   qifs:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: astral-sh/setup-uv@v10.4.2
       - run: bundle exec rake test:qifs
