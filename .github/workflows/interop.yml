@@ -45,7 +45,7 @@ jobs:
         with:
           python-version: '3.12'
       # For interop/results.rb.
-      - uses: ruby/setup-ruby@v1.345.0
+      - uses: ruby/setup-ruby@v1.353.0
         with:
           ruby-version: '4.0'
       - run: git clone --depth 1 https://github.com/quic-interop/quic-interop-runner "$RUNNER_DIR"
