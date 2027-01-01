@@ -5,7 +5,7 @@
 #
 #   no-sim (the default)  interop/quic-interop-runner.no-sim.yml, client and
 #                         server on one network with no simulator: raiha
-#                         against itself, as the CI job of ci.yml runs it.
+#                         against itself, as interop-runner.yml runs it.
 #   stand-in              interop/quic-interop-runner.stand-in.yml, the
 #                         runner's compose with a stand-in for its ns-3
 #                         simulator (interop/sim), which this builds: raiha

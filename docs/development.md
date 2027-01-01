@@ -94,6 +94,8 @@ How to build the image, run a local smoke test, and run the runner with or witho
 - One job per interop peer, which installs that peer's toolchain and runs its task: `interop-openssl`, `interop-picotls`, `interop-quicgo`, `interop-aioquic`, `interop-quic-gem`, `interop-h3i`, `interop-quiche-http3` and `interop-h3spec`.
   - The quiche jobs clone the head of cloudflare/quiche each time.
 - `qifs`: `rake test:qifs`.
-- `interop-runner`: builds the Docker image and runs quic-interop-runner with Raiha as both client and server.
-  - The testcases are handshake, transfer, multiplexing, retry, chacha20, keyupdate, http3, resumption and zerortt.
-  - Every one of them must succeed, and the logs are kept as an artifact.
+
+`.github/workflows/interop-runner.yml` is run by hand, as it takes about four minutes: `gh workflow run interop-runner.yml --ref <branch>`. It builds the Docker image and runs quic-interop-runner with Raiha as both client and server.
+
+- The testcases are handshake, transfer, multiplexing, retry, chacha20, keyupdate, http3, resumption, zerortt and v2.
+- Every one of them must succeed, and the logs are kept as an artifact.

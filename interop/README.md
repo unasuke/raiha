@@ -130,7 +130,7 @@ later. The sim-less compose pins the containers to
 hardcodes) and sets `NETWORK_SIMULATOR=none`, under which each
 endpoint captures its own trace with tcpdump (`run_endpoint.sh`).
 
-The CI job `interop-runner` of `ci.yml` runs the ten above. versionnegotiation
+`.github/workflows/interop-runner.yml`, run by hand, runs the ten above. versionnegotiation
 is implemented on both sides but left out, as the runner cannot run it
 yet: `testcases_quic.py` defines `TestCaseVersionNegotiation` but
 leaves it out of `TESTCASES_QUIC`, so `-t` does not take it, and its
@@ -224,7 +224,7 @@ client and the server. That takes Docker Engine 28.1 or later, for its
 Under the docker shim of podman 5.x, the compose errors out at
 `interface_name:`, and with those lines stripped the simulator's
 container starts but passes no packets on, so the local runs and the
-CI job of `ci.yml` stay on the sim-less compose; `interop.yml` runs this
+job of `interop-runner.yml` stay on the sim-less compose; `interop.yml` runs this
 compose on GitHub's hosted runner, with Docker.
 
 `run_endpoint.sh` does what the simulator's endpoint image does in its
