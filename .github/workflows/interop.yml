@@ -1,7 +1,8 @@
 # raiha against other QUIC implementations in quic-interop-runner, with
 # the runner's own compose and its ns-3 simulator. The results go to the
 # demo at raiha.unasuke.dev, which checks that a run comes from this file,
-# .github/workflows/interop.yml. ci.yml runs raiha against itself.
+# .github/workflows/interop.yml. interop-runner.yml runs raiha against
+# itself alone, without the simulator.
 on:
   push:
     branches: [main]

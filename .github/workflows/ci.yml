@@ -6,13 +6,16 @@ on:
 
 jobs:
   unit:
-    name: unit
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test:unit
 
@@ -29,21 +32,29 @@ jobs:
 
   interop-openssl:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test:interop:openssl
 
   interop-picotls:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: |
           sudo apt-get update
@@ -52,11 +63,15 @@ jobs:
 
   interop-quicgo:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: actions/setup-go@v7.1.0
         with:
@@ -66,22 +81,30 @@ jobs:
 
   interop-aioquic:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: astral-sh/setup-uv@v10.4.2
       - run: bundle exec rake test:interop:aioquic
 
   interop-quic-gem:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: |
           sudo apt-get update
@@ -90,11 +113,15 @@ jobs:
 
   interop-h3i:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       # Not @stable, which is force-pushed on each release of Rust: a commit
       # locked from it drops out of the branch's history.
@@ -111,11 +138,15 @@ jobs:
 
   interop-quiche-http3:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -128,77 +159,32 @@ jobs:
 
   interop-h3spec:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test:interop:h3spec
 
   qifs:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['4.0', '4.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - uses: astral-sh/setup-uv@v10.4.2
       - run: bundle exec rake test:qifs
-
-  interop-runner:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      # Wireshark >= 4.5.0 for the trace checks.
-      - run: |
-          sudo add-apt-repository ppa:wireshark-dev/nightly
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tshark
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.12'
-      - run: git clone --depth 1 https://github.com/quic-interop/quic-interop-runner tmp/quic-interop-runner
-      - run: |
-          python -m pip install --upgrade pip
-          pip install -r tmp/quic-interop-runner/requirements.txt
-      - run: |
-          python - <<'PY'
-          import json, pathlib
-          p = pathlib.Path("tmp/quic-interop-runner/implementations_quic.json")
-          impls = json.loads(p.read_text())
-          impls["raiha"] = {
-              "image": "localhost/raiha-interop:latest",
-              "url": "https://github.com/unasuke/raiha",
-              "role": "both",
-          }
-          p.write_text(json.dumps(impls, indent=2))
-          PY
-      - run: docker build -t localhost/raiha-interop:latest -f interop/Dockerfile .
-      # versionnegotiation is left out: the runner does not list it among
-      # its testcases, and its check fails on every trace (interop/README.md).
-      - run: >-
-          interop/run_interop_runner.sh -c raiha -s raiha
-          -t handshake,transfer,multiplexing,retry,chacha20,keyupdate,http3,resumption,zerortt,v2
-          --log-dir logs -j result.json -d
-      # The runner skips a pair that is not compliant and fails nothing for a
-      # testcase left unsupported: each has to have succeeded.
-      - working-directory: tmp/quic-interop-runner
-        run: |
-          python - <<'PY'
-          import json, sys
-          results = json.load(open("result.json"))["results"][0]
-          print(results)
-          failed = [result["name"] for result in results if result["result"] != "succeeded"]
-          sys.exit(f"not succeeded: {failed}" if failed else 0)
-          PY
-      - if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: quic-interop-runner-logs
-          path: tmp/quic-interop-runner/logs
-          retention-days: 7
 
   dispatch-demo:
     needs:
@@ -213,7 +199,6 @@ jobs:
       - interop-quiche-http3
       - interop-h3spec
       - qifs
-      - interop-runner
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-slim
     permissions: {}

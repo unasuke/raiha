@@ -7,12 +7,14 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
         - 'actions/setup-go@v7.1.0'
-        - 'actions/setup-python@v7.1.0'
-        - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.2'
         - 'dtolnay/rust-toolchain@master'
         - 'ruby/setup-ruby@v1.353.0'
         - 'swatinem/rust-cache@v2.9.3'
+    '.github/workflows/interop-runner.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/interop.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'

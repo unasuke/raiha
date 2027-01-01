@@ -1,0 +1,62 @@
+# raiha against itself in quic-interop-runner, without the ns-3 simulator.
+# By hand only, as it takes about four minutes:
+# gh workflow run interop-runner.yml --ref <branch>
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  interop-runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Wireshark >= 4.5.0 for the trace checks.
+      - run: |
+          sudo add-apt-repository ppa:wireshark-dev/nightly
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tshark
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: git clone --depth 1 https://github.com/quic-interop/quic-interop-runner tmp/quic-interop-runner
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r tmp/quic-interop-runner/requirements.txt
+      - run: |
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("tmp/quic-interop-runner/implementations_quic.json")
+          impls = json.loads(p.read_text())
+          impls["raiha"] = {
+              "image": "localhost/raiha-interop:latest",
+              "url": "https://github.com/unasuke/raiha",
+              "role": "both",
+          }
+          p.write_text(json.dumps(impls, indent=2))
+          PY
+      - run: docker build -t localhost/raiha-interop:latest -f interop/Dockerfile .
+      # versionnegotiation is left out: the runner does not list it among
+      # its testcases, and its check fails on every trace (interop/README.md).
+      - run: >-
+          interop/run_interop_runner.sh -c raiha -s raiha
+          -t handshake,transfer,multiplexing,retry,chacha20,keyupdate,http3,resumption,zerortt,v2
+          --log-dir logs -j result.json -d
+      # The runner skips a pair that is not compliant and fails nothing for a
+      # testcase left unsupported: each has to have succeeded.
+      - working-directory: tmp/quic-interop-runner
+        run: |
+          python - <<'PY'
+          import json, sys
+          results = json.load(open("result.json"))["results"][0]
+          print(results)
+          failed = [result["name"] for result in results if result["result"] != "succeeded"]
+          sys.exit(f"not succeeded: {failed}" if failed else 0)
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: quic-interop-runner-logs
+          path: tmp/quic-interop-runner/logs
+          retention-days: 7
