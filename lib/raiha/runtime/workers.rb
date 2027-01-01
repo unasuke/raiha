@@ -219,7 +219,7 @@ module Raiha::Runtime
       stopping = false
       until left.empty?
         begin
-          over, = Ractor.select(*left, *watched)
+          over, = Ractor.select(*left, *watched) # steep:ignore
         rescue Ractor::RemoteError => error
           over = error.ractor
           failure ||= error.cause || error

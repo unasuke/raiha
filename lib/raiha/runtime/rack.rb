@@ -173,7 +173,7 @@ module Raiha::Runtime
 
     # The field lines of the headers of a response.
     private def fields(headers)
-      headers.flat_map do |name, value|
+      headers.flat_map do |name, value| #$ [String, String]
         next [] if name.start_with?("rack.")
         Array(value).map { |line| [name, line.to_s] }
       end

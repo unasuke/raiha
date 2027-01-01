@@ -18,7 +18,7 @@ module Raiha::TLS
       # tell whether it is private; one is when its raw private key reads.
       def self.private_key(der)
         key = OpenSSL::PKey.read(der)
-        private = key.respond_to?(:private?) ? key.private? : !key.raw_private_key.nil? # steep:ignore
+        private = key.respond_to?(:private?) ? key.private? : !key.raw_private_key.nil?
         private ? key : nil
       rescue OpenSSL::PKey::PKeyError, ArgumentError
         nil
@@ -34,7 +34,7 @@ module Raiha::TLS
           key.oid == "rsaEncryption"
         when :ecdsa
           case key
-          when OpenSSL::PKey::EC then CURVES[key.group.curve_name] == scheme.curve
+          when OpenSSL::PKey::EC then CURVES[key.group.curve_name] == scheme.curve # steep:ignore
           else false
           end
         when :eddsa
