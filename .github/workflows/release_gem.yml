@@ -17,13 +17,13 @@ jobs:
       id-token: write
 
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
 
-      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+      - uses: ruby/setup-ruby@v1.353.0
         with:
           ruby-version: ruby
 
@@ -36,7 +36,7 @@ jobs:
       # Tags from lib/raiha/version.rb, pushes the gem. raiha is pure Ruby, so
       # there is no extension to compile before the trusted publishing API key
       # is issued, and no platform gem to push alongside it.
-      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
+      - uses: rubygems/release-gem@v1.5.0
 
       - run: |
           tag_name="$(git describe --tags --abbrev=0)"
