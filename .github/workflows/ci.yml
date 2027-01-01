@@ -96,7 +96,11 @@ jobs:
         with:
           ruby-version: '4.0'
           bundler-cache: true
-      - uses: dtolnay/rust-toolchain@stable
+      # Not @stable, which is force-pushed on each release of Rust: a commit
+      # locked from it drops out of the branch's history.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
       - run: git clone --depth 1 https://github.com/cloudflare/quiche.git tmp/quiche
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -113,7 +117,9 @@ jobs:
         with:
           ruby-version: '4.0'
           bundler-cache: true
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
       - run: git clone --depth 1 https://github.com/cloudflare/quiche.git tmp/quiche
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
