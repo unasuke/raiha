@@ -199,3 +199,33 @@ jobs:
           name: quic-interop-runner-logs
           path: tmp/quic-interop-runner/logs
           retention-days: 7
+
+  dispatch-demo:
+    needs:
+      - unit
+      - steep
+      - interop-openssl
+      - interop-picotls
+      - interop-quicgo
+      - interop-aioquic
+      - interop-quic-gem
+      - interop-h3i
+      - interop-quiche-http3
+      - interop-h3spec
+      - qifs
+      - interop-runner
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-slim
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.DEMO_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEMO_DISPATCH_APP_KEY }}
+          repositories: quic-demo-website
+      - run: >-
+          gh api repos/unasuke/quic-demo-website/dispatches -f event_type=raiha-main
+          -f "client_payload[sha]=$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
