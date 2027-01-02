@@ -1,6 +1,7 @@
 require "test_helper"
 require "raiha/quic/test"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # RFC 9000 "Sending ACK Frames": an admitted offer acknowledges the
 # client's Initial packets while the ClientHello is not whole, from the
@@ -105,6 +106,27 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
     tls_config = server_config
     connection = endpoint.accept(handle, tls_config:, keyring: server_keyring(config: tls_config), now: 0.0)
     assert_equal 3 * hello.sum(&:bytesize) - acks.sum(&:last), connection.path.amplification_budget
+  end
+
+  # The connection's tracer is told of the ACK as it went, with its number,
+  # frames and size, before the client's packets it acknowledged, which the
+  # connection takes once it is made.
+  def test_a_tracer_is_told_of_an_early_ack
+    client = client_connection(tls_config: split_hello_config)
+    hello = client.transmits(now: 0.0).map(&:payload)
+    packet = QUIC::Wire::Packet.parse(hello.first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    endpoint = endpoint()
+    handle = endpoint.receive(hello.first, from: CLIENT, now: 0.0).handle
+    assert_nil endpoint.admit(handle, now: 0.1)
+    (header, number, frames, size), = sent(endpoint, packet.header.dcid, version: packet.header.version)
+    endpoint.receive(hello.last, from: CLIENT, now: 0.2)
+    tls_config = server_config
+    tracer = QUICRecovery::RecordingTracer.new
+    connection = endpoint.accept(handle, tls_config:, keyring: server_keyring(config: tls_config), now: 0.2, tracer:)
+    connection.transmits(now: 0.2)
+    expected = { header: QUIC::Tracer::PacketHeader.of(header, number), frames:, raw_length: size, now: 0.1 }
+    assert_equal [:packet_sent, expected], tracer.events.first
+    assert_equal [0, 1], tracer.of(:packet_sent).select { _1[:header].packet_type == :initial }.map { _1[:header].packet_number }.first(2)
   end
 
   # A refusal after an ACK comes from the same connection ID, with the

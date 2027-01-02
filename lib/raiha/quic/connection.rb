@@ -84,9 +84,9 @@ module Raiha::QUIC
     Pending = Data.define(:level, :header, :packet_number, :packet_number_length, :frames, :duties)
 
     # A packet of only an ACK in the Initial space an Endpoint sent the
-    # client before the connection was made: its number, its size, and
-    # when it went.
-    EarlyAck = Data.define(:packet_number, :bytes, :time)
+    # client before the connection was made: its header and number, its
+    # payload before protection, its size, and when it went.
+    EarlyAck = Data.define(:header, :packet_number, :payload, :bytes, :time)
 
     attr_reader :role, :path
 
@@ -150,7 +150,8 @@ module Raiha::QUIC
     # `early_acks` (EarlyAck) are the packets it acknowledged the client's
     # Initials with, which the connection takes as its own: its Initial
     # packet numbers follow theirs, an ACK of them is of packets it sent,
-    # and their bytes count toward the amplification limit.
+    # their bytes count toward the amplification limit, and `tracer` is told
+    # of them first.
     #
     # The client's Initials came in `original_version`, and the Endpoint
     # chose `negotiated_version` for the connection by compatible version
@@ -197,6 +198,9 @@ module Raiha::QUIC
       @created_at = now
       @time = time
       @tracer = tracer
+      # They went before the connection was made, so before all else that
+      # the tracer is told.
+      early_acks.each { |ack| trace_early_ack(ack) }
       @path = Path.new(config:, remote:, validated: address_validated, tracer:)
       @recovery = Recovery.new(role:, config:, path: @path, random:, now:, tracer:)
       early_acks.each { |ack| take_early_ack(ack) }
@@ -899,6 +903,14 @@ module Raiha::QUIC
       @recovery.on_packet_sent(packet_type: :initial, packet_number: number, sent_bytes: ack.bytes, ack_eliciting: false, in_flight: false,
         duties: [], now: ack.time, ecn: :not_ect)
       @path.datagram_sent(ack.bytes)
+    end
+
+    # Tells the tracer of an Endpoint's packet of only an ACK, as sent when
+    # it went.
+    private def trace_early_ack(ack)
+      return unless @tracer
+      frames = Wire::Frame.parse(ack.payload, packet_type: :initial, ack_delay_exponent: DEFAULT_ACK_DELAY_EXPONENT) if @tracer.trace_frames? # steep:ignore
+      @tracer.packet_sent(header: Tracer::PacketHeader.of(ack.header, ack.packet_number), frames:, raw_length: ack.bytes, now: ack.time) # steep:ignore
     end
 
     # Keeps a Handshake or 1-RTT packet whose keys have not come yet, as

@@ -65,6 +65,8 @@ HTTP/3 events: `http3:parameters_set`, `http3:stream_type_set`, `http3:frame_cre
 
 Events qlog has no name for are under `raiha:`: `raiha:spurious_loss`, the traces of the TLS handshake as `raiha:tls_<name>` (for example `raiha:tls_transcript_updated`), and `raiha:qlog_stopped`. `raiha:tls_key_exchange_failed` tells why a key exchange failed on this side and the handshake ended with an `internal_error` alert: its `group`, and in `message` what the key exchange provider said, which for the default provider is the error of OpenSSL.
 
+A server's trace begins when its connection is made, once the whole ClientHello has come. When the ClientHello took more than one Initial packet, the ACKs the server sent before that are the first events of the trace, at the times they went; the client's packets that came before are written after them, as received when the connection was made.
+
 What a trace leaves out:
 
 - Stream and datagram payloads appear only as their length; connection IDs and other bytes are hex. The data of PATH_CHALLENGE and PATH_RESPONSE is written in full.

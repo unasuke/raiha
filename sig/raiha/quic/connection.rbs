@@ -39,11 +39,13 @@ module Raiha::QUIC
     end
 
     class EarlyAck < Data
+      attr_reader header: Wire::LongHeader
       attr_reader packet_number: Integer
+      attr_reader payload: String
       attr_reader bytes: Integer
       attr_reader time: Float
 
-      def self.new: (packet_number: Integer, bytes: Integer, time: Float) -> instance
+      def self.new: (header: Wire::LongHeader, packet_number: Integer, payload: String, bytes: Integer, time: Float) -> instance
     end
 
     @config: Config
@@ -173,6 +175,7 @@ module Raiha::QUIC
     private def receive_packet: (Wire::Packet::Parsed packet, from: address, to: address?, ecn: ecn | :ce, now: Float, path: Path?, ?received_at: Float) -> bool?
     private def give_up_an_id: (Float now) -> nil
     private def take_early_ack: (EarlyAck ack) -> void
+    private def trace_early_ack: (EarlyAck ack) -> void
     private def keep: (Wire::Packet::Parsed packet, PacketProtection::level level, Integer length, from: address, to: address?, ecn: ecn | :ce, now: Float) -> nil
     private def open_kept: (Float now) -> void
     private def authenticate_connection_ids: (TransportParameters parameters) -> void

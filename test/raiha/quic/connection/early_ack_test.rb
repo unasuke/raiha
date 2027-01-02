@@ -1,12 +1,21 @@
 require "test_helper"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # A server connection takes the packets of only an ACK its Endpoint sent
 # the client before the connection was made as its own.
 class RaihaQUICConnectionEarlyAckTest < Minitest::Test
   include QUICPair
 
-  EARLY = [QUIC::Connection::EarlyAck.new(packet_number: 0, bytes: 50, time: 0.0)].freeze
+  # The Endpoint's packet `packet_number`, which acknowledges the client's
+  # first.
+  def self.early_ack(packet_number, time: 0.0)
+    header = QUIC::Wire::LongHeader.new(type: :initial, version: QUIC::Version::V1, dcid: "c".b * 8, scid: "s".b * 8)
+    payload = QUIC::Wire::Frame.encode([QUIC::Wire::Frame::Ack.new(ranges: [0..0], delay: 0.0)], ack_delay_exponent: 3)
+    QUIC::Connection::EarlyAck.new(header:, packet_number:, payload:, bytes: 50, time:)
+  end
+
+  EARLY = [early_ack(0)].freeze
 
   # The client's first Initial, and its header.
   def first_initial
@@ -51,7 +60,23 @@ class RaihaQUICConnectionEarlyAckTest < Minitest::Test
   # The early ACKs are the connection's first packets, numbered from 0.
   def test_early_acks_in_order
     assert_raises(ArgumentError) do
-      server_connection(early_acks: [QUIC::Connection::EarlyAck.new(packet_number: 1, bytes: 50, time: 0.0)])
+      server_connection(early_acks: [self.class.early_ack(1)])
+    end
+  end
+
+  # The tracer is told of them before all else, as sent when they went,
+  # which was before the connection was made; their frames only when it
+  # asks for them.
+  def test_a_tracer_is_told_of_the_early_acks
+    [true, false].each do |asked|
+      tracer = QUICRecovery::RecordingTracer.new(frames: asked)
+      server_connection(early_acks: [self.class.early_ack(0), self.class.early_ack(1, time: 0.5)], now: 1.0, tracer:)
+      assert_equal %i[packet_sent packet_sent recovery_parameters_set], tracer.events.first(3).map(&:first)
+      sent = tracer.of(:packet_sent)
+      assert_equal [[0, 50, 0.0], [1, 50, 0.5]], sent.map { [_1[:header].packet_number, _1[:raw_length], _1[:now]] }
+      assert_equal [[:initial, "c".b * 8, "s".b * 8]] * 2, sent.map { [_1[:header].packet_type, _1[:header].dcid, _1[:header].scid] }
+      frames = [QUIC::Wire::Frame::Ack.new(ranges: [0..0], delay: 0.0)] if asked
+      assert_equal [frames] * 2, sent.map { _1[:frames] }
     end
   end
 end
