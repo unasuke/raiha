@@ -65,6 +65,36 @@ end
 
 module Raiha::TLS
   module Crypto
+    module MLKEM
+      class ParameterSet < Data
+        attr_reader openssl_name: String
+        attr_reader public_key_length: Integer
+        attr_reader ciphertext_length: Integer
+        attr_reader shared_secret_length: Integer
+
+        def self.new: (openssl_name: String, public_key_length: Integer, ciphertext_length: Integer, shared_secret_length: Integer) -> instance
+      end
+
+      class Failure < StandardError
+      end
+
+      PARAMETER_SETS: Hash[Symbol, ParameterSet]
+      AVAILABLE: Hash[Symbol, bool]
+
+      def self.available?: (Symbol name) -> bool
+      def self.generate: (Symbol name, ?seed: String?) -> OpenSSL::PKey::PKey
+      def self.public_bytes: (OpenSSL::PKey::PKey key) -> String
+      def self.encapsulate: (Symbol name, String peer_public_bytes) -> [String, String]?
+      def self.decapsulate: (OpenSSL::PKey::PKey key, String ciphertext) -> String
+      def self.supported?: (ParameterSet parameter_set) -> bool
+      def self.parameter_set: (Symbol name) -> ParameterSet
+      def self.unsupported!: (Symbol name) -> bot
+    end
+  end
+end
+
+module Raiha::TLS
+  module Crypto
     module Signature
       DIGESTS: Hash[Symbol, String]
       CURVES: Hash[String, Symbol]
