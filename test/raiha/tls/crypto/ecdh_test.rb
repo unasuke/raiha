@@ -39,6 +39,11 @@ class RaihaTLSCryptoECDHTest < Minitest::Test
     assert_equal 97, ECDH.public_bytes(:secp384r1, ECDH.generate(:secp384r1)).bytesize
   end
 
+  def test_public_length
+    ECDH.groups.each { |group| assert_equal ECDH.public_bytes(group, ECDH.generate(group)).bytesize, ECDH.public_length(group), group }
+    assert_raises(ArgumentError) { ECDH.public_length(:x448) }
+  end
+
   def test_invalid_x25519_peer_keys
     key = ECDH.generate(:x25519)
     assert_nil ECDH.derive(:x25519, key, "\x09".b * 31)
