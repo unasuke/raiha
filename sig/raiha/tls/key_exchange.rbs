@@ -10,19 +10,32 @@ module Raiha::TLS
     class Failure < StandardError
     end
 
+    type private_key = ::OpenSSL::PKey::PKey | HybridKey
+
     class KeyPair < Data
       include MaskedInspect
 
       attr_reader group: Symbol
       attr_reader public_bytes: String
-      attr_reader private_key: ::OpenSSL::PKey::PKey
+      attr_reader private_key: private_key
 
-      def self.new: (group: Symbol, public_bytes: String, private_key: ::OpenSSL::PKey::PKey) -> instance
-                  | (Symbol group, String public_bytes, ::OpenSSL::PKey::PKey private_key) -> instance
+      def self.new: (group: Symbol, public_bytes: String, private_key: private_key) -> instance
+                  | (Symbol group, String public_bytes, private_key private_key) -> instance
+      def masked_members: () -> Array[Symbol]
+    end
+
+    class HybridKey < Data
+      include MaskedInspect
+
+      attr_reader kem: ::OpenSSL::PKey::PKey
+      attr_reader ecdh: ::OpenSSL::PKey::PKey
+
+      def self.new: (kem: ::OpenSSL::PKey::PKey, ecdh: ::OpenSSL::PKey::PKey) -> instance
       def masked_members: () -> Array[Symbol]
     end
 
     class OpenSSL
+      HYBRID_GROUPS: Hash[Symbol, HybridGroup]
       GROUPS: Array[Symbol]
 
       def supported_groups: () -> Array[Symbol]
@@ -30,6 +43,11 @@ module Raiha::TLS
       def encapsulate: (Symbol group, String peer_public_bytes) -> [String, String]?
       def decapsulate: (KeyPair key_pair, String ciphertext) -> String?
 
+      private def generate_ecdh: (Symbol group) -> KeyPair
+      private def encapsulate_ecdh: (Symbol group, String peer_public_bytes) -> [String, String]?
+      private def encapsulate_hybrid: (HybridGroup hybrid, String peer_public_bytes) -> [String, String]?
+      private def decapsulate_hybrid: (HybridGroup hybrid, HybridKey key, String share) -> String?
+      private def own_failure: [T] () { () -> T } -> T
       private def ecdh_secret: (Symbol group, ::OpenSSL::PKey::PKey private_key, String peer_public_bytes) -> String?
       private def check_group: (Symbol group) -> void
     end

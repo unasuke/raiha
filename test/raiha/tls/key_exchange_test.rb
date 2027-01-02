@@ -9,9 +9,10 @@ class RaihaTLSKeyExchangeTest < Minitest::Test
     @provider = Provider.new
   end
 
-  # X25519 comes first.
+  # The hybrid group comes first, where OpenSSL has ML-KEM; then X25519.
   def test_supported_groups
-    assert_equal %i[x25519 secp256r1 secp384r1], @provider.supported_groups
+    hybrid = TLS::Crypto::MLKEM.available?(:mlkem768) ? [:X25519MLKEM768] : []
+    assert_equal [*hybrid, :x25519, :secp256r1, :secp384r1], @provider.supported_groups
   end
 
   # The client generates, the server encapsulates to the client's public key,
