@@ -73,7 +73,7 @@ A server asks for client certificates with `client_auth: :optional` or `:require
 | `registry` | `Extension::Registry::BUILTIN` | The extensions TLS can parse. See above. |
 | `cipher_suites` | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | Symbols such as `:TLS_AES_128_GCM_SHA256`. |
 | `groups` | `X25519MLKEM768`, `x25519`, `secp256r1`, `secp384r1` | Key exchange groups, in order of preference. `X25519MLKEM768` is there only with an OpenSSL that has ML-KEM. See [Key exchange groups](#key-exchange-groups). |
-| `key_share_groups` | the first of `groups`, and `x25519` too when that is `X25519MLKEM768` | Client only: the groups to send a key share for, each of them in `groups`. |
+| `key_share_groups` | the first of `groups`; when that is `X25519MLKEM768`, `x25519` too if `groups` has it | Client only: the groups to send a key share for, each of them in `groups`. |
 | `signature_algorithms` | ECDSA P-256, RSA-PSS, Ed25519, ... | Schemes for CertificateVerify, in order of preference. |
 | `signature_algorithms_cert` | the above plus RSA PKCS#1 and ECDSA P-521 | Schemes accepted in certificate chains. |
 | `trust_anchors` | `[]` | DER certificates to verify the peer against. |
