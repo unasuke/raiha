@@ -64,6 +64,14 @@ module Raiha::TLS
                   | (Symbol reason) -> instance
     end
 
+    class KeyExchangeFailed < Data
+      attr_reader group: Symbol
+      attr_reader message: String
+
+      def self.new: (group: Symbol, message: String) -> instance
+                  | (Symbol group, String message) -> instance
+    end
+
     class PeerCertificateVerified < Data
       attr_reader purpose: :server | :client
 
@@ -93,7 +101,7 @@ module Raiha::TLS
     end
 
     type t = TranscriptUpdated | PskRejected | EarlyDataRejected | TicketNotIssued | TicketIgnored | ExtensionDropped
-           | ServerNameIgnored | EarlyDataNotAttempted | PeerCertificateVerified | PeerSignatureVerified
+           | ServerNameIgnored | EarlyDataNotAttempted | KeyExchangeFailed | PeerCertificateVerified | PeerSignatureVerified
            | BinderVerified | PeerFinishedVerified
   end
 end

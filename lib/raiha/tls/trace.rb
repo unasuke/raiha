@@ -34,6 +34,11 @@ module Raiha::TLS
     class EarlyDataNotAttempted < Data.define(:reason)
     end
 
+    # A key exchange of `group` failed on our side, and the handshake ended
+    # with internal_error; `message` is what the provider said.
+    class KeyExchangeFailed < Data.define(:group, :message)
+    end
+
     # The next four are built only where the check they name has just
     # passed, which a hygiene test enforces, so a test oracle can rely on
     # them: a completed handshake without them skipped a check.

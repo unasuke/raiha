@@ -7,6 +7,7 @@ require "support/quic_recovery"
 # scenarios that need no streams.
 class RaihaQUICTestRecoveryScenariosTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   Test = QUIC::Test
   RecordingTracer = QUICRecovery::RecordingTracer

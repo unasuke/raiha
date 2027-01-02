@@ -130,6 +130,14 @@ module QUICUDP
     output.include?(line)
   end
 
+  # The group of the handshake `connection` has completed, from its events,
+  # which are taken.
+  def handshake_group(connection)
+    group = nil
+    connection.each_event { |event| group = event.handshake.group if event.is_a?(QUIC::Event::Connected) }
+    group
+  end
+
   # Runs `peer`, a Connection or a QUIC::Test::Server, on `socket` until
   # the block is true or `seconds` have gone by: whether the block came
   # true. The block may wait on what the other process puts out, so the

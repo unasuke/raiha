@@ -49,6 +49,12 @@ module Raiha::TLS
         end
       end
 
+      # How many bytes `public_bytes` gives for `group`.
+      def self.public_length(group)
+        return X25519_LENGTH if group == :x25519
+        POINT_LENGTHS.fetch(group) { unsupported!(group) }
+      end
+
       # The shared secret, or nil when the peer's public key is not a valid
       # key of the group: a wrong length, a compressed or off-curve point, or
       # an X25519 key that yields the all-zero secret, which OpenSSL refuses.
@@ -66,9 +72,9 @@ module Raiha::TLS
         nil
       end
 
-      private_class_method def self.curve_name(group)
-        CURVES.fetch(group) { raise ArgumentError, "unsupported group: #{group.inspect}" }
-      end
+      private_class_method def self.curve_name(group) = CURVES.fetch(group) { unsupported!(group) }
+
+      private_class_method def self.unsupported!(group) = raise(ArgumentError, "unsupported group: #{group.inspect}")
     end
   end
 end

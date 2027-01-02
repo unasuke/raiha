@@ -20,7 +20,8 @@ class RaihaTLSMachineTest < Minitest::Test
     assert pair.server.complete?
     client_done = complete(pair.client)
     server_done = complete(pair.server)
-    assert_equal ["localhost", :TLS_AES_128_GCM_SHA256, :x25519, false, true],
+    group = TLS::Crypto::MLKEM.available?(:mlkem768) ? :X25519MLKEM768 : :x25519
+    assert_equal ["localhost", :TLS_AES_128_GCM_SHA256, group, false, true],
       [client_done.server_name, client_done.cipher_suite, client_done.group, client_done.resumed, client_done.peer_verified]
     assert_equal ["localhost", [], false], [server_done.server_name, server_done.peer_certificates, server_done.peer_verified]
     assert_equal 2, client_done.peer_certificates.size
@@ -100,6 +101,29 @@ class RaihaTLSMachineTest < Minitest::Test
     assert_equal [:message, :initial, 2], Pair.shape(pair.server_outputs).first
     retry_request = TLS::Handshake.parse(pair.server_outputs.first.bytes, registry: TLS::Extension::Registry::BUILTIN)
     assert retry_request.hello_retry_request?
+  end
+
+  # Whichever of its key shares the server takes, the client has the key.
+  def test_several_key_shares
+    %i[x25519 secp256r1].each do |group|
+      config = Pair.client_config(groups: %i[x25519 secp256r1], key_share_groups: %i[x25519 secp256r1])
+      pair = Pair.run(Pair.client(config:), { config: Pair.server_config(groups: [group]) })
+      assert pair.client.complete?
+      assert pair.server.complete?
+      assert_equal [group, group], [pair.client.group, pair.server.group]
+      assert_equal 1, Pair.shape(pair.server_outputs).count([:message, :initial, 2])
+    end
+  end
+
+  # A key share need not be for the first group: the server asks for one it
+  # got none for.
+  def test_hello_retry_request_for_the_first_group
+    config = Pair.client_config(groups: %i[x25519 secp256r1], key_share_groups: %i[secp256r1])
+    pair = Pair.run(Pair.client(config:), { config: Pair.server_config(groups: %i[x25519]) })
+    assert pair.client.complete?
+    assert pair.server.complete?
+    assert_equal :x25519, pair.client.group
+    assert_equal 2, Pair.shape(pair.client_outputs).count([:message, :initial, 1])
   end
 
   def client_auth_pair(mode, identities: [Pair.client_identity])

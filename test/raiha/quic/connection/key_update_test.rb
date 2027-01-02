@@ -6,6 +6,7 @@ require "support/quic_recovery"
 # once the handshake is done.
 class RaihaQUICConnectionKeyUpdateTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   PING = "\x01".b
 

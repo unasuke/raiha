@@ -46,7 +46,8 @@ module Raiha::TLS
 
       # `server_name` is the name in normal form, or nil to send no SNI (an IP
       # address). `extensions` are this connection's own, beside the
-      # Config's. A key share is offered for the first group of the Config.
+      # Config's. A key share is offered for each of the Config's
+      # key_share_groups.
       def self.build(config:, keyring:, server_name:, extensions: [])
         random = keyring.random_bytes(32)
         legacy_session_id = config.profile.compatibility_mode ? keyring.random_bytes(32) : "".b
@@ -57,8 +58,10 @@ module Raiha::TLS
           grease[:last_extension] ^= 0x1010
         end
 
-        key_pair = keyring.key_exchange.generate(config.groups.fetch(0))
-        shares = [Extension::KeyShare::Entry.new(group: Config::GROUPS_BY_NAME.fetch(key_pair.group), key_exchange: key_pair.public_bytes)]
+        key_pairs = config.key_share_groups.map { |group| keyring.key_exchange.generate(group) }
+        shares = key_pairs.map do |key_pair|
+          Extension::KeyShare::Entry.new(group: Config::GROUPS_BY_NAME.fetch(key_pair.group), key_exchange: key_pair.public_bytes)
+        end
         shares.unshift(Extension::KeyShare::Entry.new(group: grease.fetch(:group), key_exchange: "\x00".b)) if config.grease
 
         built = {} #: Hash[Integer, Extension::_Extension]
@@ -98,7 +101,7 @@ module Raiha::TLS
           legacy_version: LEGACY_VERSION, random:, legacy_session_id:, cipher_suites:,
           legacy_compression_methods: [0], extensions: ordered
         )
-        Built.new(client_hello:, key_pairs: [key_pair])
+        Built.new(client_hello:, key_pairs:)
       end
 
       # The second ClientHello, from the first and the HelloRetryRequest

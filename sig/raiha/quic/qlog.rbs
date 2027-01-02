@@ -62,6 +62,7 @@ module Raiha::QUIC
       private def packet: (String name, Raiha::QUIC::Tracer::PacketHeader header, Array[Wire::Frame::t]? frames, Integer raw_length, Float now) -> void
       private def frame: (Wire::Frame::t frame) -> Hash[Symbol, json]
       private def version: (Integer number) -> String
+      private def text: (String bytes) -> String
       private def values: (Hash[Symbol, untyped] fields) -> Hash[Symbol, json]
       private def event: (Float now, String name, Hash[Symbol, json] data) -> void
       private def write: (Hash[Symbol, json] record) -> void

@@ -1,11 +1,14 @@
 require "test_helper"
+require "raiha/quic/test"
 require "support/quic_pair"
+require "support/quic_recovery"
 
 # RFC 9000 "Sending ACK Frames": an admitted offer acknowledges the
 # client's Initial packets while the ClientHello is not whole, from the
 # server's connection ID, which the client sends to from then.
 class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   SCID = "c".b * 8
 
@@ -73,6 +76,57 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
     flight = connection.transmits(now: 0.01).first.payload
     unmasked = QUIC::Wire::Packet.parse(flight, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     assert_equal [server_id, 1], [unmasked.header.scid, unmasked.packet_number]
+  end
+
+  # The Endpoint sends the ACK as Not-ECT, so the connection does not count
+  # it as ECT(0): the client's ECN counts then cover all that the
+  # connection marked, and validation passes (RFC 9000 "ECN Validation").
+  def test_an_early_ack_is_not_counted_as_ect0
+    net = QUIC::Test::Network.new(seed: 1)
+    client = net.add(client_connection(tls_config: split_hello_config), address: CLIENT)
+    tls_config = server_config
+    server = net.add_server(config: QUIC::Config.new, tls_config:, keyring: server_keyring(config: tls_config), time: NOW, address: SERVER)
+    assert net.run_until(within: 5.0) { client.handshake_confirmed? }
+    assert_equal :capable, server.connections.first.path.ecn_state
+  end
+
+  # While only the first packet of the ClientHello has come, an ACK is all
+  # the server sends, and what the connection may send before the address
+  # is validated is less by it (RFC 9000 "Address Validation").
+  def test_an_early_ack_counts_toward_the_amplification_limit
+    client = client_connection(tls_config: split_hello_config)
+    hello = client.transmits(now: 0.0).map(&:payload)
+    packet = QUIC::Wire::Packet.parse(hello.first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    endpoint = endpoint()
+    handle = endpoint.receive(hello.first, from: CLIENT, now: 0.0).handle
+    assert_nil endpoint.admit(handle, now: 0.0)
+    acks = sent(endpoint, packet.header.dcid, version: packet.header.version)
+    assert_equal [[QUIC::Wire::Frame::Ack]], acks.map { |_, _, frames, _| frames.map(&:class).uniq }
+    assert_instance_of QUIC::Route::ClientHello, endpoint.receive(hello.last, from: CLIENT, now: 0.0)
+    tls_config = server_config
+    connection = endpoint.accept(handle, tls_config:, keyring: server_keyring(config: tls_config), now: 0.0)
+    assert_equal 3 * hello.sum(&:bytesize) - acks.sum(&:last), connection.path.amplification_budget
+  end
+
+  # The connection's tracer is told of the ACK as it went, with its number,
+  # frames and size, before the client's packets it acknowledged, which the
+  # connection takes once it is made.
+  def test_a_tracer_is_told_of_an_early_ack
+    client = client_connection(tls_config: split_hello_config)
+    hello = client.transmits(now: 0.0).map(&:payload)
+    packet = QUIC::Wire::Packet.parse(hello.first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    endpoint = endpoint()
+    handle = endpoint.receive(hello.first, from: CLIENT, now: 0.0).handle
+    assert_nil endpoint.admit(handle, now: 0.1)
+    (header, number, frames, size), = sent(endpoint, packet.header.dcid, version: packet.header.version)
+    endpoint.receive(hello.last, from: CLIENT, now: 0.2)
+    tls_config = server_config
+    tracer = QUICRecovery::RecordingTracer.new
+    connection = endpoint.accept(handle, tls_config:, keyring: server_keyring(config: tls_config), now: 0.2, tracer:)
+    connection.transmits(now: 0.2)
+    expected = { header: QUIC::Tracer::PacketHeader.of(header, number), frames:, raw_length: size, now: 0.1 }
+    assert_equal [:packet_sent, expected], tracer.events.first
+    assert_equal [0, 1], tracer.of(:packet_sent).select { _1[:header].packet_type == :initial }.map { _1[:header].packet_number }.first(2)
   end
 
   # A refusal after an ACK comes from the same connection ID, with the

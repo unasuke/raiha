@@ -8,14 +8,18 @@ module Raiha::TLS
     end
 
     class FixedKEM
-      @private_keys: Hash[Symbol, String]
+      type fixed_key = String | { kem: String, ecdh: String }
+
+      @private_keys: Hash[Symbol, fixed_key]
       @provider: KeyExchange::OpenSSL
 
-      def initialize: (Hash[Symbol, String] private_keys) -> void
+      def initialize: (Hash[Symbol, fixed_key] private_keys) -> void
       def supported_groups: () -> Array[Symbol]
       def generate: (Symbol group) -> KeyExchange::KeyPair
       def encapsulate: (Symbol group, String peer_public_bytes) -> [String, String]?
       def decapsulate: (KeyExchange::KeyPair key_pair, String ciphertext) -> String?
+
+      private def generate_hybrid: (HybridGroup hybrid, { kem: String, ecdh: String } fixed) -> KeyExchange::KeyPair
     end
   end
 end

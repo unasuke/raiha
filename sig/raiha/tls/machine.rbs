@@ -113,6 +113,7 @@ module Raiha::TLS
       def transition!: (Symbol to) -> Symbol
       def change_epochs!: (cipher_suite: CipherSuite, ?read: epoch?, ?write: epoch?, ?secrets: Array[secret_entry]) -> bool
       def fail!: (Symbol alert, Symbol reason) -> nil
+      def key_exchange_failed!: (Symbol group, KeyExchange::Failure failure) -> nil
       def discard!: () -> nil
       def emit_client_hello_with_binders!: (ClientHello message, Symbol hash) { (String transcript_hash) -> Array[String] } -> ClientHello
       def emit_message!: [M < _Message] (epoch epoch, M message) -> M
@@ -231,7 +232,7 @@ module Raiha::TLS
       private def start_early_data: (CipherSuite suite, ClientHello client_hello, String psk) -> void
       private def reject_early_data: (Symbol reason) -> void
       private def key_update: (KeyUpdate message) -> void
-      private def key_share_groups: (ClientHello client_hello) -> Array[Integer]
+      private def offered_share_groups: (ClientHello client_hello) -> Array[Integer]
     end
 
     class ServerSide
@@ -291,6 +292,7 @@ module Raiha::TLS
       private def client_hello: (ClientHello ch, Time now) -> void
       private def check_second_client_hello: (ClientHello first, ClientHello second) -> Violation?
       private def hello_retry_request: (ClientHello ch, CipherSuite suite, Integer group) -> void
+      private def select_group: (Array[Integer] offered, Array[Integer] shared) -> Integer?
       private def choose_psk: (ClientHello ch, CipherSuite suite, String? alpn, Time now) -> (Resumption | Violation | nil)
       private def ticket_refusal: (Ticket::Plaintext ticket, CipherSuite suite, Time now) -> Symbol?
       private def verify_binder: (Integer index, Ticket::Plaintext ticket, String binder, CipherSuite suite) -> (Resumption | Violation)

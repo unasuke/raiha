@@ -11,7 +11,7 @@ Raiha is QUIC, HTTP/3 and TLS 1.3 written in Ruby. The protocols are implemented
 ## Requirements
 
 - Ruby 4.0 or later
-- The `openssl` gem 4.0 or later, with OpenSSL or LibreSSL
+- The `openssl` gem 4.0 or later, with OpenSSL or LibreSSL. The post-quantum key exchange X25519MLKEM768 needs the gem 4.1 or later with OpenSSL 3.5 or later; without them, Raiha uses the classical groups alone
 - Linux or OpenBSD
 
 ## Installation

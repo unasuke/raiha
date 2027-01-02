@@ -72,7 +72,8 @@ A server asks for client certificates with `client_auth: :optional` or `:require
 | `alpn` | `[]` | The ALPN protocol names, in order of preference. |
 | `registry` | `Extension::Registry::BUILTIN` | The extensions TLS can parse. See above. |
 | `cipher_suites` | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | Symbols such as `:TLS_AES_128_GCM_SHA256`. |
-| `groups` | `x25519`, `secp256r1`, `secp384r1` | Key exchange groups. |
+| `groups` | `X25519MLKEM768`, `x25519`, `secp256r1`, `secp384r1` | Key exchange groups, in order of preference. `X25519MLKEM768` is there only with an OpenSSL that has ML-KEM. See [Key exchange groups](#key-exchange-groups). |
+| `key_share_groups` | the first of `groups`; when that is `X25519MLKEM768`, `x25519` too if `groups` has it | Client only: the groups to send a key share for, each of them in `groups`. |
 | `signature_algorithms` | ECDSA P-256, RSA-PSS, Ed25519, ... | Schemes for CertificateVerify, in order of preference. |
 | `signature_algorithms_cert` | the above plus RSA PKCS#1 and ECDSA P-521 | Schemes accepted in certificate chains. |
 | `trust_anchors` | `[]` | DER certificates to verify the peer against. |
@@ -88,6 +89,20 @@ A server asks for client certificates with `client_auth: :optional` or `:require
 | `grease`, `permute_extensions` | `true`, `true` | GREASE values and a shuffled extension order in the ClientHello. |
 
 The rest (`extensions`, `exporter_labels`, `record_size_limit`, `certificate_authorities`, `max_ticket_size` and the message size limits) are documented in [lib/raiha/tls/config.rb](../lib/raiha/tls/config.rb).
+
+## Key exchange groups
+
+`X25519MLKEM768` (RFC 10024) is a hybrid of ML-KEM-768 and X25519. The connection stays secret as long as either of the two holds, so breaking X25519 alone, as a quantum computer may one day, does not open a connection recorded today. It needs OpenSSL 3.5 or later and the `openssl` gem 4.1 or later. Without them, `groups` has only the three classical groups by default, and nothing warns of it. `Raiha::TLS::Config::DEFAULT_GROUPS` tells which groups you have, and the `group` of `Raiha::TLS::Event::HandshakeComplete`, or `info[:group]` of a [connection of the HTTP/3 server](fiber-scheduler.md#the-connection), tells which one a connection uses.
+
+A server takes the first of its `groups` that the client sent a key share for. If a hybrid group comes earlier in `groups`, and the client offers it without a key share, the server asks for one with a HelloRetryRequest. That costs a round trip and the client's 0-RTT, but not the resumption. A server that lists `x25519` first takes `x25519` instead.
+
+With a key share for `X25519MLKEM768`, the ClientHello is about 1.2 KB longer, and over QUIC it takes at least two datagrams. An old server, or a device on the way, that cannot take a ClientHello in pieces may fail the connection, and Raiha does not try again without the key share. To use the classical groups alone, name them:
+
+```ruby
+client_tls = Raiha::TLS::Config.client(groups: %i[x25519 secp256r1 secp384r1], trust_anchors:)
+```
+
+A key exchange provider of your own, given to the keyring as `key_exchange:`, has to support all of `groups`, or building the keyring raises `ArgumentError`. If yours has no `X25519MLKEM768`, give `groups:` as well.
 
 ## Tickets and 0-RTT
 

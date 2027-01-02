@@ -166,11 +166,14 @@ class RaihaRuntimeThreadedSessionTest < Minitest::Test
   # What waits when the peer closes raises the error it closed with, and
   # what comes after does too; the server's streams stop coming. The
   # stream sends nothing, so that none comes to the server before it
-  # closes, as a thread closing it runs later than a fiber would.
+  # closes, as a thread closing it runs later than a fiber would. The
+  # server closes once the handshake is over, as until then its error goes
+  # as APPLICATION_ERROR, without the code.
   def test_the_peer_closes
     connected do |client, server_owner|
       stream = client.open_stream
       server = accepted(server_owner)
+      server.wait_handshake
       Thread.new { server.close(error_code: 42, reason: "bye") }
       error = assert_raises(Raiha::QUIC::ClosedError) { stream.read }
       assert_equal [42, true, "bye"], [error.error.code, error.error.application, error.error.reason]
@@ -181,10 +184,12 @@ class RaihaRuntimeThreadedSessionTest < Minitest::Test
   end
 
   # A protocol attached once the peer has closed is not, and raises: a
-  # handler's thread may come to it after the close.
+  # handler's thread may come to it after the close. The server closes once
+  # the handshake is over, for its code to come.
   def test_an_attach_once_closed
     connected do |client, server_owner|
       server = accepted(server_owner)
+      server.wait_handshake
       server.close(error_code: 3)
       assert eventually { client.closed? }
       error = assert_raises(Raiha::QUIC::ClosedError) { client.attach(Object.new) }

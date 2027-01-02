@@ -20,6 +20,7 @@ module Raiha::TLS
     SCHEMES_BY_NAME: Hash[Symbol, SignatureScheme]
 
     def self.client: (?profile: Profile, ?cipher_suites: Array[Symbol], ?groups: Array[Symbol],
+                      ?key_share_groups: Array[Symbol]?,
                       ?signature_algorithms: Array[Symbol], ?signature_algorithms_cert: Array[Symbol],
                       ?alpn: Array[String], ?registry: Extension::Registry, ?extensions: Array[Extension::_Extension],
                       ?max_handshake_message_size: Integer, ?max_certificate_message_size: Integer,
@@ -30,6 +31,7 @@ module Raiha::TLS
                       ?ticket_key: String?, ?ticket_lifetime: Integer, ?ticket_count: Integer?,
                       ?max_ticket_size: Integer, ?resumption_scope: String, ?max_early_data_size: Integer) -> Config
     def self.server: (?profile: Profile, ?cipher_suites: Array[Symbol], ?groups: Array[Symbol],
+                      ?key_share_groups: Array[Symbol]?,
                       ?signature_algorithms: Array[Symbol], ?signature_algorithms_cert: Array[Symbol],
                       ?alpn: Array[String], ?registry: Extension::Registry, ?extensions: Array[Extension::_Extension],
                       ?max_handshake_message_size: Integer, ?max_certificate_message_size: Integer,
@@ -40,18 +42,22 @@ module Raiha::TLS
                       ?ticket_key: String?, ?ticket_lifetime: Integer, ?ticket_count: Integer?,
                       ?max_ticket_size: Integer, ?resumption_scope: String, ?max_early_data_size: Integer) -> Config
     def self.deterministic: (?profile: Profile, ?cipher_suites: Array[Symbol], ?groups: Array[Symbol],
+                             ?key_share_groups: Array[Symbol]?,
                              ?signature_algorithms: Array[Symbol], ?signature_algorithms_cert: Array[Symbol],
                              ?alpn: Array[String], ?registry: Extension::Registry,
                              ?extensions: Array[Extension::_Extension], ?max_handshake_message_size: Integer,
                              ?max_certificate_message_size: Integer, ?max_certificate_chain_length: Integer,
                              ?exporter_labels: Array[String], ?record_size_limit: Integer?,
                              ?trust_anchors: Array[String], ?verify_flags: Integer) -> Config
+    def self.default_groups: (mlkem: bool) -> Array[Symbol]
+    def self.default_key_share_groups: (Array[Symbol] groups) -> Array[Symbol]
     def self.check_extensions: (Array[Extension::_Extension] extensions, Extension::Registry registry) -> void
 
     attr_reader role: role
     attr_reader profile: Profile
     attr_reader cipher_suites: Array[Symbol]
     attr_reader groups: Array[Symbol]
+    attr_reader key_share_groups: Array[Symbol]
     attr_reader signature_algorithms: Array[Symbol]
     attr_reader signature_algorithms_cert: Array[Symbol]
     attr_reader alpn: Array[String]
@@ -80,12 +86,14 @@ module Raiha::TLS
     attr_reader trust_anchor_digests: Array[String]
 
     @ticket_count_given: Integer?
+    @key_share_groups_given: Array[Symbol]?
     attr_reader cipher_suite_ids: Array[Integer]
     attr_reader group_ids: Array[Integer]
     attr_reader signature_algorithm_ids: Array[Integer]
     attr_reader signature_algorithm_cert_ids: Array[Integer]
 
     def initialize: (role: role, ?profile: Profile, ?cipher_suites: Array[Symbol], ?groups: Array[Symbol],
+                     ?key_share_groups: Array[Symbol]?,
                      ?signature_algorithms: Array[Symbol], ?signature_algorithms_cert: Array[Symbol],
                      ?alpn: Array[String], ?registry: Extension::Registry, ?extensions: Array[Extension::_Extension],
                      ?max_handshake_message_size: Integer, ?max_certificate_message_size: Integer,
@@ -99,6 +107,7 @@ module Raiha::TLS
     def client?: () -> bool
     def server?: () -> bool
     def with: (?profile: Profile, ?cipher_suites: Array[Symbol], ?groups: Array[Symbol],
+               ?key_share_groups: Array[Symbol]?,
                ?signature_algorithms: Array[Symbol], ?signature_algorithms_cert: Array[Symbol], ?alpn: Array[String],
                ?registry: Extension::Registry, ?extensions: Array[Extension::_Extension],
                ?max_handshake_message_size: Integer, ?max_certificate_message_size: Integer,
@@ -111,6 +120,7 @@ module Raiha::TLS
     def issues_tickets?: () -> bool
 
     private def names: [T] (Symbol setting, Array[Symbol] given, Hash[Symbol, T] table) -> Array[Symbol]
+    private def check_key_share_groups: (Array[Symbol]? given) -> Array[Symbol]
     private def check_alpn: (Array[String] alpn) -> Array[String]
     private def check_extensions: (Array[Extension::_Extension] extensions, Extension::Registry registry) -> Array[Extension::_Extension]
     private def check_exporter_labels: (Array[String] labels) -> Array[String]

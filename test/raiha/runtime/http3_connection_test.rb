@@ -76,7 +76,7 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
     path = Struct.new(:remote).new(nil)
     connection = Struct.new(:path, :version).new(path, QUIC::Version::V1)
     source = Runtime::HTTP3::Connection::Source.new(Struct.new(:connection, :handshake).new(connection, nil))
-    expected = { alpn: "", quic_version: 1, cipher_suite: "", remote_address: "" }
+    expected = { alpn: "", quic_version: 1, cipher_suite: "", group: "", remote_address: "" }
     assert_equal expected, source.info
     source.over!
     assert_equal expected, source.info
@@ -108,11 +108,12 @@ class RaihaRuntimeHTTP3ConnectionTest < Minitest::Test
 
   def test_info
     info = info_over("127.0.0.1")
-    assert_equal %i[alpn quic_version cipher_suite remote_address], info.keys
+    assert_equal %i[alpn quic_version cipher_suite group remote_address], info.keys
     assert_equal "h3", info[:alpn]
     # The client starts in version 2.
     assert_equal QUIC::Version::V2.number, info[:quic_version]
     assert_includes %w[TLS_AES_128_GCM_SHA256 TLS_AES_256_GCM_SHA384 TLS_CHACHA20_POLY1305_SHA256], info[:cipher_suite]
+    assert_equal Raiha::TLS::Config::DEFAULT_GROUPS.first.name, info[:group]
     assert_match(/\A127\.0\.0\.1:\d+\z/, info[:remote_address])
   end
 

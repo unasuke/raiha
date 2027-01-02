@@ -1,0 +1,20 @@
+module Raiha::TLS
+  class HybridGroup < Data
+    GROUPS: Hash[Symbol, HybridGroup]
+
+    attr_reader name: Symbol
+    attr_reader kem: Symbol
+    attr_reader ecdh: Symbol
+    attr_reader order: Array[Symbol]
+
+    def self.new: (name: Symbol, kem: Symbol, ecdh: Symbol, order: Array[Symbol]) -> instance
+    def self.find: (Symbol name) -> HybridGroup?
+
+    def join: (kem: String, ecdh: String) -> String
+    def split_client_share: (String bytes) -> [String, String]?
+    def split_server_share: (String bytes) -> [String, String]?
+
+    private def parameter_set: () -> Crypto::MLKEM::ParameterSet
+    private def split: (String bytes, Integer kem_length) -> [String, String]?
+  end
+end

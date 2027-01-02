@@ -108,7 +108,8 @@ class RaihaQUICReceiveFuzzTest < Minitest::Test
     run_fuzz("server 1-RTT") do |rng, take|
       if server.nil? || server.closing? || server.draining? || server.closed?
         keylog = Keylog.new
-        client = client_connection(keylog:)
+        # Its ClientHello in one datagram, which is all the server is given.
+        client = client_connection(keylog:, tls_config: client_config(groups: %i[x25519 secp256r1 secp384r1]))
         server = server_connection
         first = client.transmits(now: 0.0).first.payload
         server.receive(first, from: CLIENT, now: 0.0)

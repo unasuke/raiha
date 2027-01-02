@@ -161,7 +161,7 @@ module Raiha::QUIC
         space.next_packet_number
         space.ack_sent
         @sent += packet.bytesize
-        @early_acks << Connection::EarlyAck.new(packet_number: number, bytes: packet.bytesize, time: now)
+        @early_acks << Connection::EarlyAck.new(header:, packet_number: number, payload:, bytes: packet.bytesize, time: now)
         packet
       end
 

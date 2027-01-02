@@ -5,6 +5,7 @@ require "support/quic_recovery"
 # What a connection tells its tracer.
 class RaihaQUICConnectionTracerTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   RecordingTracer = QUICRecovery::RecordingTracer
 

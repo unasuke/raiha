@@ -6,6 +6,7 @@ require "support/quic_pair"
 # client's address is validated.
 class RaihaQUICConnectionAmplificationTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   # Runs the server's timers out for ten seconds, short of the idle
   # timeout, and gives what it sent.

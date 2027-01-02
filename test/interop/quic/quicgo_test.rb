@@ -19,6 +19,9 @@ class QUICQuicgoInteropTest < Minitest::Test
   RESUME_CLIENT = File.expand_path("../../support/quicgo/resume_client_bin", __dir__)
   ALPN = ["quic-echo"].freeze
   PAYLOAD = Random.new(1).bytes(20_000)
+  # The first of ours, which quic-go has as well: X25519MLKEM768, where
+  # OpenSSL has ML-KEM.
+  GROUP = Raiha::TLS::Config::DEFAULT_GROUPS.first
 
   def setup
     skip "quic-go server not found" unless File.executable?(SERVER)
@@ -38,6 +41,7 @@ class QUICQuicgoInteropTest < Minitest::Test
         done = drive(socket, connection) { (connection.handshake_confirmed? && output.include?("HANDSHAKE_COMPLETE")) || connection.closed? }
         assert done, output
         assert connection.handshake_confirmed?, "#{connection.close_reason.inspect}\n#{output}"
+        assert_equal GROUP, handshake_group(connection)
       end
     end
   end
@@ -47,6 +51,7 @@ class QUICQuicgoInteropTest < Minitest::Test
       peer(CLIENT, "127.0.0.1:#{socket.addr[1]}", "00") do |output|
         done = drive(socket, server) { server.connections.any?(&:handshake_complete?) && output.include?("HANDSHAKE_COMPLETE") }
         assert done, output
+        assert_equal GROUP, handshake_group(server.connections.first)
       end
     end
   end

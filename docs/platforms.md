@@ -3,7 +3,9 @@
 Raiha is pure Ruby. It needs:
 
 - Ruby 4.0 or later.
-- The `openssl` gem 4.0 or later, which the gemspec depends on, built against OpenSSL or LibreSSL. Raiha implements TLS 1.3 itself and takes only primitives from it: AEAD ciphers, HKDF and HMAC, X25519 and ECDH, signatures, and X.509 parsing.
+- The `openssl` gem 4.0 or later, which the gemspec depends on, built against OpenSSL or LibreSSL. Raiha implements TLS 1.3 itself and takes only primitives from it: AEAD ciphers, HKDF and HMAC, X25519 and ECDH, ML-KEM, signatures, and X.509 parsing.
+
+The post-quantum key exchange `X25519MLKEM768` needs OpenSSL 3.5 or later and the `openssl` gem 4.1 or later. Where either is missing, as with LibreSSL or with the gem 4.0.x that comes with Ruby 4.0, Raiha runs with the classical groups alone ([configuration.md](configuration.md#key-exchange-groups)).
 
 The protocol layers (`Raiha::TLS`, `Raiha::QUIC`, `Raiha::HTTP3`) do no I/O and run anywhere Ruby does. Everything below is about `Raiha::Runtime`, whose UDP sockets differ by operating system. It is written for Linux, and runs on OpenBSD as well. It chooses what to do from `RUBY_PLATFORM` (GSO and the PMTU discovery options are used on Linux alone) and from the `Socket` constants Ruby defines (the control messages), so on another system it takes whichever of these paths that system's constants allow; only Linux and OpenBSD have been tried.
 

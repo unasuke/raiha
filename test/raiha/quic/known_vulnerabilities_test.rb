@@ -10,6 +10,7 @@ require "objspace"
 # Endpoint, and HANDSHAKE_DONE from a client with the handshake.
 class RaihaQUICKnownVulnerabilitiesTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   # A client's Initial to `dcid` with `frames`, padded to 1200 bytes.
   def initial(dcid:, frames:, packet_number: 1)

@@ -74,7 +74,7 @@ module Raiha::QUIC
     def oldest_to_send_again: (space space) -> SentPacket?
     def switch_path: (Path path, now: Float) -> void
     def on_packet_sent: (packet_type: packet_type, packet_number: Integer, sent_bytes: Integer, ack_eliciting: bool, in_flight: bool,
-                         duties: Array[Duty::t], now: Float, ?pmtu_probe: bool, ?path: Path) -> SentPacket
+                         duties: Array[Duty::t], now: Float, ?pmtu_probe: bool, ?path: Path, ?ecn: ::Raiha::QUIC::ecn) -> SentPacket
 
     def on_ack_received: (packet_type: packet_type, ack: Wire::Frame::Ack, now: Float, ?received_at: Float) -> Outcome
     def peer_completed_address_validation?: () -> bool

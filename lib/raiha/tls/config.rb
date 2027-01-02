@@ -3,6 +3,8 @@
 require_relative "iana"
 require_relative "cipher_suite"
 require_relative "signature_scheme"
+require_relative "crypto"
+require_relative "hybrid_group"
 require_relative "profile"
 require_relative "extension"
 require_relative "ticket_keys"
@@ -20,7 +22,23 @@ module Raiha::TLS
   class Config
     DEFAULT_CIPHER_SUITES = %i[TLS_AES_128_GCM_SHA256 TLS_AES_256_GCM_SHA384 TLS_CHACHA20_POLY1305_SHA256].freeze
 
-    DEFAULT_GROUPS = %i[x25519 secp256r1 secp384r1].freeze
+    # The groups of a Config without `groups:`, in our order of preference.
+    # The hybrid group comes first, where OpenSSL has the ML-KEM for it.
+    def self.default_groups(mlkem:)
+      classical = %i[x25519 secp256r1 secp384r1]
+      mlkem ? [:X25519MLKEM768, *classical] : classical
+    end
+
+    DEFAULT_GROUPS = default_groups(mlkem: Crypto::MLKEM.available?(:mlkem768)).freeze
+
+    # The groups a client sends a key share for without `key_share_groups:`:
+    # the first of its `groups`, and with a hybrid group first, the ECDH
+    # group in it as well if that is listed, so that a server without the
+    # hybrid group needs no HelloRetryRequest.
+    def self.default_key_share_groups(groups)
+      first = groups.fetch(0)
+      groups & [first, HybridGroup.find(first)&.ecdh]
+    end
 
     # Schemes for a CertificateVerify, in our order of preference.
     DEFAULT_SIGNATURE_ALGORITHMS = %i[
@@ -56,9 +74,9 @@ module Raiha::TLS
     # A ticket fits a leaf of ML-DSA-87 for client authentication.
     DEFAULT_MAX_TICKET_SIZE = 8192
     # A ticket rides in a ClientHello, which an Acceptor takes up to 16 KiB;
-    # the rest of a ClientHello with a post-quantum key share needs about
-    # 2.3 KB, and 4 KiB is left for it, so no Config issues a ticket its own
-    # server would refuse.
+    # the rest of a ClientHello with key shares of X25519MLKEM768 and x25519
+    # needs about 1.5 KB, and 4 KiB is left for it, so no Config issues a
+    # ticket its own server would refuse.
     MAX_TICKET_SIZE = 12_288
     # max_early_data_size is a uint32.
     MAX_EARLY_DATA_SIZE = 0xffff_ffff
@@ -76,7 +94,7 @@ module Raiha::TLS
     # and byte-for-byte comparisons.
     def self.deterministic(**options) = client(permute_extensions: false, grease: false, **options)
 
-    attr_reader :role, :profile, :cipher_suites, :groups, :signature_algorithms, :signature_algorithms_cert,
+    attr_reader :role, :profile, :cipher_suites, :groups, :key_share_groups, :signature_algorithms, :signature_algorithms_cert,
       :alpn, :registry, :extensions, :max_handshake_message_size, :max_certificate_message_size,
       :max_certificate_chain_length, :permute_extensions, :grease, :exporter_labels, :record_size_limit,
       :trust_anchors, :verify_flags, :client_auth, :certificate_authorities, :require_server_name,
@@ -91,6 +109,7 @@ module Raiha::TLS
       profile: Profile::TCP,
       cipher_suites: DEFAULT_CIPHER_SUITES,
       groups: DEFAULT_GROUPS,
+      key_share_groups: nil,
       signature_algorithms: DEFAULT_SIGNATURE_ALGORITHMS,
       signature_algorithms_cert: DEFAULT_SIGNATURE_ALGORITHMS_CERT,
       alpn: [],
@@ -126,6 +145,9 @@ module Raiha::TLS
       @cipher_suite_ids = @cipher_suites.map { |name| CIPHER_SUITES_BY_NAME.fetch(name).id }
       @groups = names(:groups, groups, GROUPS_BY_NAME)
       @group_ids = @groups.map { |name| GROUPS_BY_NAME.fetch(name) }
+      @key_share_groups = check_key_share_groups(key_share_groups)
+      # Only what was given, for `with`: a default follows its `groups`.
+      @key_share_groups_given = key_share_groups && @key_share_groups
       @signature_algorithms = names(:signature_algorithms, signature_algorithms, SCHEMES_BY_NAME)
       unusable = @signature_algorithms.reject { |name| SCHEMES_BY_NAME.fetch(name).usable_in_certificate_verify? }
       unless unusable.empty?
@@ -186,7 +208,8 @@ module Raiha::TLS
     # A Config with some settings changed, checked and frozen like a new one.
     def with(
       profile: self.profile, cipher_suites: self.cipher_suites, groups: self.groups,
-      signature_algorithms: self.signature_algorithms, signature_algorithms_cert: self.signature_algorithms_cert,
+      key_share_groups: @key_share_groups_given, signature_algorithms: self.signature_algorithms,
+      signature_algorithms_cert: self.signature_algorithms_cert,
       alpn: self.alpn, registry: self.registry, extensions: self.extensions,
       max_handshake_message_size: self.max_handshake_message_size,
       max_certificate_message_size: self.max_certificate_message_size,
@@ -199,8 +222,8 @@ module Raiha::TLS
       resumption_scope: self.resumption_scope, max_early_data_size: self.max_early_data_size
     )
       Config.new(
-        role:, profile:, cipher_suites:, groups:, signature_algorithms:, signature_algorithms_cert:, alpn:, registry:,
-        extensions:, max_handshake_message_size:, max_certificate_message_size:, max_certificate_chain_length:,
+        role:, profile:, cipher_suites:, groups:, key_share_groups:, signature_algorithms:, signature_algorithms_cert:,
+        alpn:, registry:, extensions:, max_handshake_message_size:, max_certificate_message_size:, max_certificate_chain_length:,
         permute_extensions:, grease:, exporter_labels:, record_size_limit:, trust_anchors:, verify_flags:,
         client_auth:, certificate_authorities:, require_server_name:, resumption:, ticket_keys:, ticket_lifetime:,
         ticket_count:, max_ticket_size:, resumption_scope:, max_early_data_size:
@@ -216,6 +239,21 @@ module Raiha::TLS
       raise ArgumentError, "#{setting} has unknown or unsupported names: #{unknown.inspect}" unless unknown.empty?
       raise ArgumentError, "#{setting} lists a name twice" unless given.uniq.size == given.size
       given.dup
+    end
+
+    # The groups a client sends a key share for, in the order of `groups` as
+    # RFC 9846 "Key Share" asks. A server sends a key share for the group it
+    # selects, so it has none to list.
+    private def check_key_share_groups(given)
+      if role == :server
+        raise ArgumentError, "key_share_groups is a client setting" unless given.nil?
+        return []
+      end
+      return Config.default_key_share_groups(groups) if given.nil?
+      wanted = names(:key_share_groups, given, GROUPS_BY_NAME)
+      outside = wanted - groups
+      raise ArgumentError, "key_share_groups has names not in groups: #{outside.inspect}" unless outside.empty?
+      groups & wanted
     end
 
     # RFC 7301: ProtocolName<1..2^8-1>.

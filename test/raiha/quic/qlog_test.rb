@@ -67,6 +67,16 @@ class RaihaQUICQlogTest < Minitest::Test
     assert client.any? { _1["name"] == "raiha:tls_transcript_updated" }
   end
 
+  # Bytes go as hex, but what a key exchange provider said as text.
+  def test_a_key_exchange_that_failed
+    io = StringIO.new
+    tracer = QUIC::Qlog::Tracer.new(io, vantage_point: :client)
+    tracer.tls_trace(TLS::Trace::KeyExchangeFailed.new(group: :x25519, message: "EVP_PKEY_decapsulate \xff".b.freeze))
+    event = records(io).last
+    assert_equal "raiha:tls_key_exchange_failed", event["name"]
+    assert_equal({ "group" => "x25519", "message" => "EVP_PKEY_decapsulate \uFFFD" }, event["data"])
+  end
+
   # The frames of paths and connection IDs go with what they carry: the
   # sequence numbers, the IDs and token, and the data of a challenge and
   # its response, in hex.
