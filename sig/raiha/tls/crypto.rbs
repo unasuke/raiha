@@ -58,9 +58,9 @@ module Raiha::TLS
       def self.public_bytes: (Symbol group, OpenSSL::PKey::PKey key) -> String
       def self.public_length: (Symbol group) -> Integer
       def self.derive: (Symbol group, OpenSSL::PKey::PKey key, String peer_public_bytes) -> String?
-      def self.curve_name: (Symbol group) -> String
-      def self.unsupported!: (Symbol group) -> bot
-      def self.explicit: [T < OpenSSL::ASN1::Primitive] (T value, Integer tag) -> T
+      private def self.curve_name: (Symbol group) -> String
+      private def self.unsupported!: (Symbol group) -> bot
+      private def self.explicit: [T < OpenSSL::ASN1::Primitive] (T value, Integer tag) -> T
     end
   end
 end
@@ -88,9 +88,9 @@ module Raiha::TLS
       def self.public_bytes: (OpenSSL::PKey::PKey key) -> String
       def self.encapsulate: (Symbol name, String peer_public_bytes) -> [String, String]?
       def self.decapsulate: (OpenSSL::PKey::PKey key, String ciphertext) -> String
-      def self.supported?: (ParameterSet parameter_set) -> bool
-      def self.parameter_set: (Symbol name) -> ParameterSet
-      def self.unsupported!: (Symbol name) -> bot
+      private def self.supported?: (ParameterSet parameter_set) -> bool
+      private def self.parameter_set: (Symbol name) -> ParameterSet
+      private def self.unsupported!: (Symbol name) -> bot
     end
   end
 end
