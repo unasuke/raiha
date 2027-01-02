@@ -891,12 +891,13 @@ module Raiha::QUIC
     end
 
     # An Endpoint's packet of only an ACK, which went before the connection,
-    # is one the connection sent.
+    # is one the connection sent, but not as ECT(0): the Endpoint marks
+    # nothing it sends.
     private def take_early_ack(ack)
       number = @recovery.next_packet_number(:initial)
       raise ArgumentError, "early ACK #{ack.packet_number} is not packet #{number}" unless ack.packet_number == number
       @recovery.on_packet_sent(packet_type: :initial, packet_number: number, sent_bytes: ack.bytes, ack_eliciting: false, in_flight: false,
-        duties: [], now: ack.time)
+        duties: [], now: ack.time, ecn: :not_ect)
       @path.datagram_sent(ack.bytes)
     end
 

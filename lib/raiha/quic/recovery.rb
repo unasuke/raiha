@@ -275,9 +275,9 @@ module Raiha::QUIC
     end
 
     # Records a packet sent at `now` on `path`, the current one unless
-    # told, and counts it on the path when it is in flight.
-    def on_packet_sent(packet_type:, packet_number:, sent_bytes:, ack_eliciting:, in_flight:, duties:, now:, pmtu_probe: false, path: @path)
-      ecn = path.ecn
+    # told, marked with `ecn`, the path's mark unless told, and counts it on
+    # the path when it is in flight.
+    def on_packet_sent(packet_type:, packet_number:, sent_bytes:, ack_eliciting:, in_flight:, duties:, now:, pmtu_probe: false, path: @path, ecn: path.ecn)
       packet = SentPacket.new(packet_number:, time_sent: now, sent_bytes:, ack_eliciting:, in_flight:, path:,
         duties: duties.frozen? ? duties : duties.dup.freeze, pmtu_probe:, ecn:)
       space_of(packet_type).add(packet)

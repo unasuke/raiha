@@ -1,4 +1,5 @@
 require "test_helper"
+require "raiha/quic/test"
 require "support/quic_pair"
 
 # RFC 9000 "Sending ACK Frames": an admitted offer acknowledges the
@@ -73,6 +74,18 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
     flight = connection.transmits(now: 0.01).first.payload
     unmasked = QUIC::Wire::Packet.parse(flight, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil)
     assert_equal [server_id, 1], [unmasked.header.scid, unmasked.packet_number]
+  end
+
+  # The Endpoint sends the ACK as Not-ECT, so the connection does not count
+  # it as ECT(0): the client's ECN counts then cover all that the
+  # connection marked, and validation passes (RFC 9000 "ECN Validation").
+  def test_an_early_ack_is_not_counted_as_ect0
+    net = QUIC::Test::Network.new(seed: 1)
+    client = net.add(client_connection(tls_config: split_hello_config), address: CLIENT)
+    tls_config = server_config
+    server = net.add_server(config: QUIC::Config.new, tls_config:, keyring: server_keyring(config: tls_config), time: NOW, address: SERVER)
+    assert net.run_until(within: 5.0) { client.handshake_confirmed? }
+    assert_equal :capable, server.connections.first.path.ecn_state
   end
 
   # A refusal after an ACK comes from the same connection ID, with the

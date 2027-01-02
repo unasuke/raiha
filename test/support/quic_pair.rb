@@ -32,6 +32,13 @@ module QUICPair
     QUIC::Connection.server(config:, tls_config:, keyring:, time:, now:, **options)
   end
 
+  # Settings of a client whose ClientHello takes two Initial packets,
+  # whatever groups the OpenSSL at hand has: the extension and its header
+  # are as long as a key share of X25519MLKEM768 and its name would be.
+  def split_hello_config(**options)
+    client_config(groups: %i[x25519 secp256r1 secp384r1], extensions: [TLS::Extension::Opaque.new(type: 0xff77, data: "x".b * 1218)], **options)
+  end
+
   # The 1-RTT keys of `version` from the secret `label` names in
   # `keylog`, after `phase` key updates.
   def one_rtt_keys(keylog, label, version:, phase: 0)
