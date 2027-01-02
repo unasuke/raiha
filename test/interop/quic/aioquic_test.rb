@@ -20,6 +20,9 @@ class QUICAioquicInteropTest < Minitest::Test
   PYTHON = %w[uv run --with aioquic python3].freeze
   ALPN = ["hq-interop"].freeze
   PAYLOAD = Random.new(1).bytes(20_000)
+  # The first of ours, which aioquic has as well: X25519MLKEM768, where
+  # OpenSSL has ML-KEM.
+  GROUP = Raiha::TLS::Config::DEFAULT_GROUPS.first
 
   def setup
     skip "uv not found" unless system("uv", "--version", out: File::NULL, err: File::NULL)
@@ -39,6 +42,7 @@ class QUICAioquicInteropTest < Minitest::Test
         done = drive(socket, connection) { (connection.handshake_confirmed? && output.include?("HANDSHAKE_COMPLETE")) || connection.closed? }
         assert done, output
         assert connection.handshake_confirmed?, "#{connection.close_reason.inspect}\n#{output}"
+        assert_equal GROUP, handshake_group(connection)
       end
     end
   end
@@ -48,6 +52,7 @@ class QUICAioquicInteropTest < Minitest::Test
       peer(*PYTHON, CLIENT, "--port", socket.addr[1].to_s, "--alpn", ALPN.first) do |output|
         done = drive(socket, server, seconds: 60) { server.connections.any?(&:handshake_complete?) && output.include?("HANDSHAKE_COMPLETE") }
         assert done, output
+        assert_equal GROUP, handshake_group(server.connections.first)
       end
     end
   end
