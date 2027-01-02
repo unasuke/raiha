@@ -88,6 +88,24 @@ class RaihaQUICEndpointEarlyAckTest < Minitest::Test
     assert_equal :capable, server.connections.first.path.ecn_state
   end
 
+  # While only the first packet of the ClientHello has come, an ACK is all
+  # the server sends, and what the connection may send before the address
+  # is validated is less by it (RFC 9000 "Address Validation").
+  def test_an_early_ack_counts_toward_the_amplification_limit
+    client = client_connection(tls_config: split_hello_config)
+    hello = client.transmits(now: 0.0).map(&:payload)
+    packet = QUIC::Wire::Packet.parse(hello.first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    endpoint = endpoint()
+    handle = endpoint.receive(hello.first, from: CLIENT, now: 0.0).handle
+    assert_nil endpoint.admit(handle, now: 0.0)
+    acks = sent(endpoint, packet.header.dcid, version: packet.header.version)
+    assert_equal [[QUIC::Wire::Frame::Ack]], acks.map { |_, _, frames, _| frames.map(&:class).uniq }
+    assert_instance_of QUIC::Route::ClientHello, endpoint.receive(hello.last, from: CLIENT, now: 0.0)
+    tls_config = server_config
+    connection = endpoint.accept(handle, tls_config:, keyring: server_keyring(config: tls_config), now: 0.0)
+    assert_equal 3 * hello.sum(&:bytesize) - acks.sum(&:last), connection.path.amplification_budget
+  end
+
   # A refusal after an ACK comes from the same connection ID, with the
   # next packet number, and forgets the offer by both its IDs.
   def test_a_refusal_after_an_ack

@@ -71,6 +71,40 @@ class RaihaQUICConnectionRetryTest < Minitest::Test
     assert_equal ["r".b * 8, "t".b], [header.dcid, header.token]
   end
 
+  # A ClientHello in two Initial packets goes again whole after a Retry:
+  # each packet carries the token, in a datagram of 1200 bytes at least.
+  def test_a_split_client_hello_after_a_retry
+    client = client_connection(tls_config: split_hello_config)
+    before = client.transmits(now: 0.0).map(&:payload)
+    first = QUIC::Wire::Packet.parse(before.first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header
+    retry_packet = QUIC::Wire::Retry.new(version: first.version, dcid: first.scid, scid: "r".b * 8, token: "t".b * 40)
+    client.receive(retry_packet.seal(first.dcid), from: SERVER, now: 0.01)
+    after = client.transmits(now: 0.01).map(&:payload)
+    assert_equal [2, 2], [before.size, after.size]
+    after.each { |datagram| assert_operator datagram.bytesize, :>=, 1200 }
+    hello = before.flat_map { |datagram| client_crypto(datagram, first.dcid).last }
+    headers, sent = after.map { client_crypto(_1, "r".b * 8) }.transpose
+    assert_equal [["r".b * 8, "t".b * 40]] * 2, headers.map { [_1.dcid, _1.token] }
+    assert_equal whole(hello), whole(sent.flatten)
+  end
+
+  # The header and the CRYPTO frames of the client's Initial in
+  # `datagram`, whose keys come from the connection ID `dcid`.
+  private def client_crypto(datagram, dcid)
+    packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)
+    keys = QUIC::Crypto::Initial.derive(dcid:, version: packet.header.version).client
+    payload = packet.unmask(keys.header_protection, largest: nil).open(keys.aead)
+    [packet.header, QUIC::Wire::Frame.parse(payload, packet_type: :initial, ack_delay_exponent: 3).grep(QUIC::Wire::Frame::Crypto)]
+  end
+
+  # What `frames` carry, which has to go on from 0 without a gap.
+  private def whole(frames)
+    frames.sort_by(&:offset).each_with_object("".b) do |frame, all|
+      assert_equal all.bytesize, frame.offset
+      all << frame.data
+    end
+  end
+
   # RFC 9000 "Retry Packet": a client takes one Retry, with the tag of its
   # first connection ID, and none once a packet of the server has opened.
   # A token from a NEW_TOKEN frame goes in the client's Initials until a

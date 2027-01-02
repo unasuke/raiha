@@ -32,6 +32,26 @@ class RaihaQUICConnectionPtoTest < Minitest::Test
     refute_empty server.transmits(now:)
   end
 
+  # A ClientHello in two Initial packets of which the server acknowledged
+  # the first and never got the second: the probes carry the second's part
+  # again, and nothing of the first's.
+  def test_the_rest_of_a_split_client_hello_again
+    client = client_connection(tls_config: split_hello_config)
+    first, second = client.transmits(now: 0.0).map(&:payload)
+    dcid = QUIC::Wire::Packet.parse(first, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).header.dcid
+    rest = crypto_offsets(second, dcid, version: client.version)
+    assert_equal [0], crypto_offsets(first, dcid, version: client.version)
+    endpoint = QUIC::Endpoint.server(config: QUIC::Config.new, random: Random.new(3), time: NOW, now: 0.0)
+    assert_nil endpoint.admit(endpoint.receive(first, from: CLIENT, now: 0.0).handle, now: 0.0)
+    endpoint.each_transmit(now: 0.0) { client.receive(_1.payload, from: SERVER, now: 0.01) }
+    assert_empty client.transmits(now: 0.01)
+    now = client.next_timeout
+    client.handle_timeout(now:)
+    probes = client.transmits(now:).map(&:payload)
+    assert_equal [rest, rest], probes.map { crypto_offsets(_1, dcid, version: client.version) }
+    assert_instance_of QUIC::Route::ClientHello, endpoint.receive(probes.first, from: CLIENT, now:)
+  end
+
   # The types of the packets coalesced in `datagram`.
   def packet_types(datagram)
     types = []
