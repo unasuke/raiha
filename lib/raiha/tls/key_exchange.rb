@@ -15,8 +15,15 @@ module Raiha::TLS
   # RFC 9846 forbids reusing a key share, although a peer that does so must
   # still be accepted, as RFC 8446 allowed it. `encapsulate` and
   # `decapsulate` return nil for bytes from the peer that are not a valid key
-  # of the group; the state machine answers with illegal_parameter.
+  # of the group; the state machine answers with illegal_parameter. They raise
+  # Failure when they cannot go on for a reason that is not the peer's; the
+  # state machine answers with internal_error, as RFC 10024 asks of a
+  # decapsulation that fails.
   module KeyExchange
+    # A key exchange that failed on our side. Its message goes to the tracer
+    # of the handshake, so it has no key, secret or ciphertext in it.
+    class Failure < StandardError; end
+
     class KeyPair < Data.define(:group, :public_bytes, :private_key)
       include MaskedInspect
 

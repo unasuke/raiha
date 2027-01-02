@@ -197,21 +197,29 @@ module Raiha::QUIC
           { frame_type: "ack", ack_delay: frame.delay * 1000, acked_ranges: ranges }
         when Wire::Frame::ConnectionClose
           { frame_type: "connection_close", error_space: frame.application ? "application" : "transport", error_code: frame.code,
-            trigger_frame_type: frame.frame_type, reason: frame.reason.dup.force_encoding(Encoding::UTF_8).scrub }.compact
+            trigger_frame_type: frame.frame_type, reason: text(frame.reason) }.compact
         else
           name = frame.class.name.to_s.split("::").last.to_s.gsub(/([a-z\d])([A-Z])/, '\1_\2').downcase
           { frame_type: name, **values(frame.to_h) }
         end
       end
 
-      # `fields` as qlog values: times in milliseconds, bytes as hex, data
-      # as its length, Symbols as Strings.
       private def version(number) = format("%08x", number)
 
+      # `bytes` for a person to read, whatever is in them.
+      private def text(bytes) = bytes.dup.force_encoding(Encoding::UTF_8).scrub
+
+      # `fields` as qlog values: times in milliseconds, bytes as hex, data
+      # as its length, a message as it is, Symbols as Strings.
       private def values(fields)
         fields.to_h do |name, value|
           case value
-          when String then name == :data || name == :token ? [:raw, { length: value.bytesize }] : [name, hex(value)]
+          when String
+            case name
+            when :data, :token then [:raw, { length: value.bytesize }]
+            when :message then [name, text(value)]
+            else [name, hex(value)]
+            end
           when Float, Integer then [name, TIMES.include?(name) ? value * 1000 : value]
           when Symbol then [name, value.to_s]
           when true, false, nil then [name, value]

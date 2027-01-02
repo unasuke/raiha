@@ -274,7 +274,11 @@ module Raiha::TLS
           end
         end
         # 10
-        shared_secret = @keyring.key_exchange.decapsulate(key_pair, share.key_exchange)
+        begin
+          shared_secret = @keyring.key_exchange.decapsulate(key_pair, share.key_exchange)
+        rescue KeyExchange::Failure => failure
+          return @conductor.key_exchange_failed!(key_pair.group, failure)
+        end
         return fail!(:illegal_parameter, :invalid_key_share) unless shared_secret
 
         @conductor.record_server_hello!(raw, suite.hash_algorithm)

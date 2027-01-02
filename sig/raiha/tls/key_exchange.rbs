@@ -7,6 +7,9 @@ module Raiha::TLS
       def decapsulate: (KeyPair key_pair, String ciphertext) -> String?
     end
 
+    class Failure < StandardError
+    end
+
     class KeyPair < Data
       include MaskedInspect
 

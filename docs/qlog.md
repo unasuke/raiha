@@ -63,7 +63,7 @@ QUIC events:
 
 HTTP/3 events: `http3:parameters_set`, `http3:stream_type_set`, `http3:frame_created`, `http3:frame_parsed`, `http3:priority_updated`.
 
-Events qlog has no name for are under `raiha:`: `raiha:spurious_loss`, the traces of the TLS handshake as `raiha:tls_<name>` (for example `raiha:tls_transcript_updated`), and `raiha:qlog_stopped`.
+Events qlog has no name for are under `raiha:`: `raiha:spurious_loss`, the traces of the TLS handshake as `raiha:tls_<name>` (for example `raiha:tls_transcript_updated`), and `raiha:qlog_stopped`. `raiha:tls_key_exchange_failed` tells why a key exchange failed on this side and the handshake ended with an `internal_error` alert: its `group`, and in `message` what the key exchange provider said, which for the default provider is the error of OpenSSL.
 
 What a trace leaves out:
 

@@ -113,6 +113,7 @@ module Raiha::TLS
       def transition!: (Symbol to) -> Symbol
       def change_epochs!: (cipher_suite: CipherSuite, ?read: epoch?, ?write: epoch?, ?secrets: Array[secret_entry]) -> bool
       def fail!: (Symbol alert, Symbol reason) -> nil
+      def key_exchange_failed!: (Symbol group, KeyExchange::Failure failure) -> nil
       def discard!: () -> nil
       def emit_client_hello_with_binders!: (ClientHello message, Symbol hash) { (String transcript_hash) -> Array[String] } -> ClientHello
       def emit_message!: [M < _Message] (epoch epoch, M message) -> M

@@ -2,6 +2,7 @@
 
 require_relative "../error"
 require_relative "../event"
+require_relative "../key_exchange"
 require_relative "../key_schedule"
 require_relative "../keylog"
 require_relative "../output"
@@ -209,6 +210,15 @@ module Raiha::TLS
         @alert = alert
         forget_secrets!
         transition!(:failed)
+        nil
+      end
+
+      # The provider could not finish the key exchange of `group`. The trace
+      # comes after the alert: a tracer that raises then leaves the alert and
+      # Event::Failed to be sent.
+      def key_exchange_failed!(group, failure)
+        fail!(:internal_error, :key_exchange_failed)
+        trace(Trace::KeyExchangeFailed.new(group:, message: failure.message)) if tracing?
         nil
       end
 

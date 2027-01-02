@@ -192,7 +192,11 @@ module Raiha::TLS
           return fail!(:illegal_parameter, :missing_key_share) if first
           return hello_retry_request(ch, suite, group)
         end
-        encapsulated = @keyring.key_exchange.encapsulate(group_name, share.key_exchange)
+        begin
+          encapsulated = @keyring.key_exchange.encapsulate(group_name, share.key_exchange)
+        rescue KeyExchange::Failure => failure
+          return @conductor.key_exchange_failed!(group_name, failure)
+        end
         return fail!(:illegal_parameter, :invalid_key_share) unless encapsulated
         ciphertext, shared_secret = encapsulated
         # The PSK, then 11; a certificate only without one.
