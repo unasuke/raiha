@@ -49,6 +49,8 @@ module Raiha::TLS
                              ?max_certificate_message_size: Integer, ?max_certificate_chain_length: Integer,
                              ?exporter_labels: Array[String], ?record_size_limit: Integer?,
                              ?trust_anchors: Array[String], ?verify_flags: Integer) -> Config
+    def self.default_groups: (mlkem: bool) -> Array[Symbol]
+    def self.default_key_share_groups: (Array[Symbol] groups) -> Array[Symbol]
     def self.check_extensions: (Array[Extension::_Extension] extensions, Extension::Registry registry) -> void
 
     attr_reader role: role

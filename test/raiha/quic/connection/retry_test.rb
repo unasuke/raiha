@@ -6,6 +6,7 @@ require "support/quic_recovery"
 # Retry from a server's Endpoint.
 class RaihaQUICConnectionRetryTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   # The version a client of the default Config starts in, and the other
   # version supported.

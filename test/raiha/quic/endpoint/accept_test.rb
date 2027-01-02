@@ -6,6 +6,7 @@ require "support/quic_recovery"
 # ClientHello out of its Initial packets.
 class RaihaQUICEndpointAcceptTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   SCID = "s".b * 8
 

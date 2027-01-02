@@ -10,6 +10,7 @@ require "objspace"
 # take with the Connection.
 class RaihaQUICKnownVulnerabilitiesStreamsTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   # A server done with the handshake, and its connection ID.
   def connected_server

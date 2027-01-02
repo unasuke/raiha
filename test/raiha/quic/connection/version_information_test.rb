@@ -7,6 +7,7 @@ require "support/quic_recovery"
 # it shows a downgrade.
 class RaihaQUICConnectionVersionInformationTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   # A Config of `config` whose transport parameters carry `information` in
   # place of the connection's, or what `change` makes of the connection's.

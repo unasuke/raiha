@@ -5,6 +5,7 @@ require "support/quic_pair"
 # Fiber or real time.
 class RaihaQUICConnectionHandshakeTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   def test_two_connections_complete_the_handshake
     client = client_connection

@@ -6,6 +6,7 @@ require "support/quic_pair"
 # RETIRE_CONNECTION_ID, having issued no ID to retire.
 class RaihaQUICConnectionConnectionIDsTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   def setup
     @keylog = Keylog.new

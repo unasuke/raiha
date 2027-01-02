@@ -8,6 +8,7 @@ require "support/quic_recovery"
 # version negotiated.
 class RaihaQUICConnectionCompatibleNegotiationTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   V1 = QUIC::Version::V1
   V2 = QUIC::Version::V2

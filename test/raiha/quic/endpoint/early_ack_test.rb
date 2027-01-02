@@ -7,6 +7,7 @@ require "support/quic_pair"
 # server's connection ID, which the client sends to from then.
 class RaihaQUICEndpointEarlyAckTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   SCID = "c".b * 8
 

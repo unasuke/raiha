@@ -7,6 +7,7 @@ require "support/quic_recovery"
 # same connection, in the first of its versions the server lists.
 class RaihaQUICConnectionIncompatibleNegotiationTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   V1 = QUIC::Version::V1
   V2 = QUIC::Version::V2

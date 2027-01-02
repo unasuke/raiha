@@ -21,8 +21,9 @@ class RaihaTLSClientHelloBuilderTest < Minitest::Test
     assert_equal [0, 43, 10, 51, 13, 50, 45, 16, 28, 0x39, 0xff01], types(client_hello)
     assert_equal [1], client_hello.extension(45).ke_modes
     assert_equal [0x1301, 0x1302, 0x1303], client_hello.cipher_suites
-    assert_equal [0x001d, 0x0017, 0x0018], client_hello.extension(10).named_group_list
-    assert_equal [0x001d], client_hello.extension(51).client_shares.map(&:group)
+    hybrid = TLS::Crypto::MLKEM.available?(:mlkem768) ? [0x11ec] : []
+    assert_equal [*hybrid, 0x001d, 0x0017, 0x0018], client_hello.extension(10).named_group_list
+    assert_equal [*hybrid, 0x001d], client_hello.extension(51).client_shares.map(&:group)
   end
 
   def test_a_key_share_for_each_of_the_key_share_groups

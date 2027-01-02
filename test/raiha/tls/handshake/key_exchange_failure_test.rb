@@ -8,6 +8,8 @@ class RaihaTLSKeyExchangeFailureTest < Minitest::Test
   TLS = Raiha::TLS
   Pair = TLSPair
   Trace = TLS::Trace
+  # What two Configs without `groups:` settle on.
+  GROUP = TLS::Config::DEFAULT_GROUPS.first
 
   class FailingKEM < TLS::KeyExchange::OpenSSL
     def encapsulate(group, peer_public_bytes) = raise(TLS::KeyExchange::Failure, "no random bytes")
@@ -54,7 +56,7 @@ class RaihaTLSKeyExchangeFailureTest < Minitest::Test
     server = server(tracer:)
     Pair.deliver(Pair.client.outputs, server)
     assert_ended(server)
-    assert_equal [Trace::KeyExchangeFailed.new(group: :x25519, message: "no random bytes")], tracer.failures
+    assert_equal [Trace::KeyExchangeFailed.new(group: GROUP, message: "no random bytes")], tracer.failures
   end
 
   def test_a_client_that_cannot_decapsulate
@@ -62,7 +64,7 @@ class RaihaTLSKeyExchangeFailureTest < Minitest::Test
     client, flight = client(tracer:)
     Pair.deliver(flight, client)
     assert_ended(client)
-    assert_equal [Trace::KeyExchangeFailed.new(group: :x25519, message: "no memory")], tracer.failures
+    assert_equal [Trace::KeyExchangeFailed.new(group: GROUP, message: "no memory")], tracer.failures
   end
 
   def test_without_a_tracer

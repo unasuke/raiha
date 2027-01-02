@@ -6,6 +6,7 @@ require "support/quic_pair"
 # again, else a PING.
 class RaihaQUICConnectionPtoTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   def crypto_offsets(datagram, dcid, version:)
     packet = QUIC::Wire::Packet.parse(datagram, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED)

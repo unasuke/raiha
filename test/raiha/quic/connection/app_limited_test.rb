@@ -6,6 +6,7 @@ require "support/quic_pair"
 # (RFC 9002 "Underutilizing the Congestion Window").
 class RaihaQUICConnectionAppLimitedTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   # A server whose certificate chain takes `copies` more certificates.
   def long_flight_server(copies, **options)

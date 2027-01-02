@@ -8,6 +8,7 @@ require "support/quic_pair"
 # INTERNAL_ERROR, once the holes are more than the limit.
 class RaihaQUICConnectionStreamViolationsTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   Frame = QUIC::Wire::Frame
   ErrorCode = QUIC::ErrorCode

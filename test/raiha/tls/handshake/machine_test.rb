@@ -20,7 +20,8 @@ class RaihaTLSMachineTest < Minitest::Test
     assert pair.server.complete?
     client_done = complete(pair.client)
     server_done = complete(pair.server)
-    assert_equal ["localhost", :TLS_AES_128_GCM_SHA256, :x25519, false, true],
+    group = TLS::Crypto::MLKEM.available?(:mlkem768) ? :X25519MLKEM768 : :x25519
+    assert_equal ["localhost", :TLS_AES_128_GCM_SHA256, group, false, true],
       [client_done.server_name, client_done.cipher_suite, client_done.group, client_done.resumed, client_done.peer_verified]
     assert_equal ["localhost", [], false], [server_done.server_name, server_done.peer_certificates, server_done.peer_verified]
     assert_equal 2, client_done.peer_certificates.size

@@ -84,3 +84,13 @@ module QUICPair
     now
   end
 end
+
+# Included after QUICPair, gives its clients the classical groups alone, so
+# that the ClientHello fits one Initial packet and one datagram. Tests that
+# count datagrams or packets, or hand the server the first datagram as the
+# whole ClientHello, need that: with a key share of X25519MLKEM768, which a
+# client sends by default where OpenSSL has ML-KEM, it takes two.
+# split_client_hello_test.rb has the ClientHello that does.
+module ClassicalClient
+  def client_config(**options) = super(groups: %i[x25519 secp256r1 secp384r1], **options)
+end

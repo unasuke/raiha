@@ -6,6 +6,7 @@ require "support/quic_pair"
 # credit back as it does.
 class RaihaQUICConnectionStreamReceiveTest < Minitest::Test
   include QUICPair
+  include ClassicalClient
 
   def setup
     @keylog = Keylog.new
