@@ -232,7 +232,7 @@ module Raiha::TLS
       private def start_early_data: (CipherSuite suite, ClientHello client_hello, String psk) -> void
       private def reject_early_data: (Symbol reason) -> void
       private def key_update: (KeyUpdate message) -> void
-      private def key_share_groups: (ClientHello client_hello) -> Array[Integer]
+      private def offered_share_groups: (ClientHello client_hello) -> Array[Integer]
     end
 
     class ServerSide

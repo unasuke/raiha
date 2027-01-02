@@ -25,6 +25,16 @@ class RaihaTLSClientHelloBuilderTest < Minitest::Test
     assert_equal [0x001d], client_hello.extension(51).client_shares.map(&:group)
   end
 
+  def test_a_key_share_for_each_of_the_key_share_groups
+    groups = %i[x25519 secp256r1 secp384r1]
+    built = build(TLS::Config.deterministic(groups:, key_share_groups: %i[secp384r1 x25519]))
+    assert_equal [0x001d, 0x0018], built.client_hello.extension(51).client_shares.map(&:group)
+    assert_equal %i[x25519 secp384r1], built.key_pairs.map(&:group)
+    assert_equal built.key_pairs.map(&:public_bytes), built.client_hello.extension(51).client_shares.map(&:key_exchange)
+    assert_equal [0x001d, 0x0017, 0x0018], built.client_hello.extension(10).named_group_list
+    assert_nil built.client_hello.validate
+  end
+
   # A client that does not resume offers no PSK key exchange mode, so no
   # server issues it tickets.
   def test_no_psk_key_exchange_modes_without_resumption

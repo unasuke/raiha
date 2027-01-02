@@ -213,7 +213,7 @@ module Raiha::TLS
         if requested
           # 5
           offered_groups = @config.group_ids
-          shared_groups = key_share_groups(client_hello)
+          shared_groups = offered_share_groups(client_hello)
           if !offered_groups.include?(requested) || shared_groups.include?(requested)
             return fail!(:illegal_parameter, :hello_retry_request_group)
           end
@@ -569,7 +569,7 @@ module Raiha::TLS
         @conductor.trace(Trace::EarlyDataRejected.new(reason:)) if @conductor.tracing?
       end
 
-      private def key_share_groups(client_hello)
+      private def offered_share_groups(client_hello)
         # @type var none: Array[Integer]
         none = []
         case (ext = client_hello.extension(Extension::KeyShare::TYPE))

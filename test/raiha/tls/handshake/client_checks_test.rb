@@ -110,6 +110,9 @@ class RaihaTLSClientChecksTest < Minitest::Test
       machine, ch = client(groups: %i[x25519 secp256r1])
       assert_equal [:illegal_parameter, :hello_retry_request_group], deliver(machine, hello_retry_request(ch, group:)), group
     end
+    # A group with a key share already, though not the first.
+    machine, ch = client(groups: %i[x25519 secp256r1], key_share_groups: %i[x25519 secp256r1])
+    assert_equal [:illegal_parameter, :hello_retry_request_group], deliver(machine, hello_retry_request(ch, group: 0x0017))
     machine, ch = client(groups: %i[x25519 secp256r1])
     assert_equal [:illegal_parameter, :hello_retry_request_changes_nothing], deliver(machine, hello_retry_request(ch, group: nil))
     # 3 comes before 4.

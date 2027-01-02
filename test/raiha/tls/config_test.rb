@@ -57,6 +57,48 @@ class RaihaTLSConfigTest < Minitest::Test
     assert_raises(ArgumentError) { Config.client(signature_algorithms_cert: %i[rsa_pkcs1_md5]) }
   end
 
+  # The key shares go in the order of `groups`, whatever order they are
+  # named in (RFC 9846 "Key Share").
+  def test_key_share_groups
+    groups = %i[x25519 secp256r1 secp384r1]
+    assert_equal %i[x25519], Config.client(groups:).key_share_groups
+    assert_equal %i[x25519], Config.client(groups:, key_share_groups: nil).key_share_groups
+    given = %i[secp384r1 x25519]
+    config = Config.client(groups:, key_share_groups: given)
+    assert_equal %i[x25519 secp384r1], config.key_share_groups
+    assert Ractor.shareable?(config)
+    refute given.frozen?
+  end
+
+  def test_key_share_groups_that_cannot_work_raise
+    groups = %i[x25519 secp256r1]
+    { [] => /key_share_groups must be a non-empty Array/, :x25519 => /key_share_groups must be a non-empty Array/,
+      %i[nonexistent] => /key_share_groups has unknown or unsupported names: \[:nonexistent\]/,
+      %i[x25519 x25519] => /key_share_groups lists a name twice/,
+      %i[x25519 secp384r1] => /key_share_groups has names not in groups: \[:secp384r1\]/ }.each do |key_share_groups, message|
+      assert_match message, assert_raises(ArgumentError) { Config.client(groups:, key_share_groups:) }.message
+    end
+    error = assert_raises(ArgumentError) { Config.server(groups:, key_share_groups: %i[x25519]) }
+    assert_equal "key_share_groups is a client setting", error.message
+  end
+
+  # What was given stays, and is checked against the new groups; a default
+  # is made again from them.
+  def test_with_keeps_key_share_groups
+    given = Config.client(groups: %i[x25519 secp256r1], key_share_groups: %i[secp256r1])
+    assert_equal %i[secp256r1], given.with(alpn: ["h3"]).with(alpn: ["h2"]).key_share_groups
+    assert_raises(ArgumentError) { given.with(groups: %i[x25519]) }
+    assert_equal %i[x25519], given.with(groups: %i[x25519], key_share_groups: %i[x25519]).key_share_groups
+    assert_equal %i[x25519], given.with(key_share_groups: nil).key_share_groups
+    assert_equal %i[secp256r1], Config.client(groups: %i[x25519]).with(groups: %i[secp256r1]).key_share_groups
+  end
+
+  def test_a_server_has_no_key_share_groups
+    server = Config.server(key_share_groups: nil)
+    assert_equal [], server.key_share_groups
+    assert_equal [], server.with(alpn: ["h3"]).key_share_groups
+  end
+
   # RSASSA-PKCS1-v1_5 and SHA-1 may sign certificates but never a
   # CertificateVerify.
   def test_signature_algorithms_must_be_usable_in_certificate_verify
