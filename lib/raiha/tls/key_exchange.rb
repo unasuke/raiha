@@ -51,8 +51,13 @@ module Raiha::TLS
         [key_pair.public_bytes, shared_secret]
       end
 
-      def decapsulate(key_pair, ciphertext)
-        shared_secret = Crypto::ECDH.derive(key_pair.group, key_pair.private_key, ciphertext)
+      def decapsulate(key_pair, ciphertext) = ecdh_secret(key_pair.group, key_pair.private_key, ciphertext)
+
+      # The ECDH shared secret, or nil when the peer's key is invalid or the
+      # secret is all zeros, as RFC 9846 "Elliptic Curve Diffie-Hellman" has
+      # both sides check for X25519.
+      private def ecdh_secret(group, private_key, peer_public_bytes)
+        shared_secret = Crypto::ECDH.derive(group, private_key, peer_public_bytes)
         return nil if shared_secret.nil? || shared_secret.each_byte.all?(&:zero?)
         shared_secret
       end

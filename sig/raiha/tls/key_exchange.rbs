@@ -30,6 +30,7 @@ module Raiha::TLS
       def encapsulate: (Symbol group, String peer_public_bytes) -> [String, String]?
       def decapsulate: (KeyPair key_pair, String ciphertext) -> String?
 
+      private def ecdh_secret: (Symbol group, ::OpenSSL::PKey::PKey private_key, String peer_public_bytes) -> String?
       private def check_group: (Symbol group) -> void
     end
   end
