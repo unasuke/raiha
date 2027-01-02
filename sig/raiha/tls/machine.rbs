@@ -292,6 +292,7 @@ module Raiha::TLS
       private def client_hello: (ClientHello ch, Time now) -> void
       private def check_second_client_hello: (ClientHello first, ClientHello second) -> Violation?
       private def hello_retry_request: (ClientHello ch, CipherSuite suite, Integer group) -> void
+      private def select_group: (Array[Integer] offered, Array[Integer] shared) -> Integer?
       private def choose_psk: (ClientHello ch, CipherSuite suite, String? alpn, Time now) -> (Resumption | Violation | nil)
       private def ticket_refusal: (Ticket::Plaintext ticket, CipherSuite suite, Time now) -> Symbol?
       private def verify_binder: (Integer index, Ticket::Plaintext ticket, String binder, CipherSuite suite) -> (Resumption | Violation)

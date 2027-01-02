@@ -5,6 +5,7 @@ require_relative "../config"
 require_relative "../crypto"
 require_relative "../event"
 require_relative "../extension"
+require_relative "../hybrid_group"
 require_relative "../iana"
 require_relative "../key_schedule"
 require_relative "../server_name"
@@ -166,15 +167,13 @@ module Raiha::TLS
         if ch.extension(Extension::PreSharedKey::TYPE) && !psk_dhe_ke?(ch) && groups.nil?
           return fail!(:insufficient_security, :psk_dhe_ke_not_offered)
         end
-        # 7: a mutual group the client sent a share for saves a round trip;
-        # otherwise our first mutual group, by HelloRetryRequest.
+        # 7
         # @type var shares: Array[Extension::KeyShare::Entry]
         shares = case (ext = ch.extension(Extension::KeyShare::TYPE))
           when Extension::KeyShare::CH then ext.client_shares
           else []
           end
-        mutual = @config.group_ids & (groups || [])
-        group = mutual.find { |id| shares.any? { |share| share.group == id } } || mutual.first
+        group = select_group(groups || [], shares.map(&:group))
         return fail!(:handshake_failure, :no_common_group) unless group
         # 8, 9
         offered_alpn = case (ext = ch.extension(Extension::Alpn::TYPE))
@@ -237,6 +236,18 @@ module Raiha::TLS
           @conductor.event!(Event::PeerExtension.new(type: ext.extension_type, data: ext.encode, message: ClientHello::MSG_TYPE))
         end
         send_first_flight(ch, Extension::KeyShare::Entry.new(group:, key_exchange: ciphertext), shared_secret, selected)
+      end
+
+      # The group to use, of those the client `offered` and sent a share for
+      # (`shared`), or nil when none is mutual: our first mutual group with a
+      # share, which saves a round trip, and our first mutual group without
+      # any. A hybrid group that we prefer to it is worth the round trip,
+      # though, as what is recorded today may be decrypted later; the client
+      # is then asked for a share of it by HelloRetryRequest.
+      private def select_group(offered, shared)
+        mutual = @config.group_ids & offered
+        group = mutual.find { |id| shared.include?(id) } || mutual.first
+        mutual.take_while { |id| id != group }.find { |id| HybridGroup.find(IANA::NAMED_GROUPS.fetch(id)) } || group
       end
 
       # The first identity whose ticket opens and passes the checks against
