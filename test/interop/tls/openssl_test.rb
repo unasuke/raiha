@@ -190,4 +190,71 @@ class TLSOpenSSLInteropTest < Minitest::Test
     listener&.close
     server&.kill
   end
+
+  # OpenSSL has X25519MLKEM768 from 3.5; the command may be of another
+  # version than the library Ruby is linked with.
+  def needs_x25519mlkem768
+    skip "raiha has no X25519MLKEM768 here" unless TLS::Config::DEFAULT_GROUPS.include?(:X25519MLKEM768)
+    groups, = Open3.capture2e("openssl", "list", "-tls-groups")
+    skip "openssl command has no X25519MLKEM768" unless groups.strip.split(":").include?("X25519MLKEM768")
+  end
+
+  # The group of the handshake, which the socket does not tell.
+  def group(sock) = sock.instance_variable_get(:@connection).instance_variable_get(:@machine).group
+
+  # The group our client gets from s_server.
+  def group_from_s_server(*options, config: Pair.client_config)
+    s_server("-www", *options) do |port|
+      connect(port, config:) do |sock|
+        sock.write("GET / HTTP/1.0\r\n\r\n")
+        assert_match(%r{\AHTTP/1.0 200 ok}, read_bytes(sock, 16))
+        group(sock)
+      end
+    end
+  end
+
+  # The group our server, with the groups it has by default, gives
+  # s_client, and what s_client puts out.
+  def group_for_s_client(*options)
+    config = Pair.server_config
+    keyring = Pair.server_keyring(config:)
+    listener = TCPServer.new("localhost", 0)
+    groups = Thread::Queue.new
+    server = Thread.new do
+      TLS::TCP::Socket.accept(listener, config:, keyring:) { |sock| groups << group(sock) if sock.read(100) == "hi\n" }
+    rescue StandardError => e
+      groups << e
+    end
+    out, status = Timeout.timeout(10) do
+      Open3.capture2e("openssl", "s_client", "-connect", "localhost:#{listener.addr[1]}", "-tls1_3", "-CAfile", @ca_file,
+        "-verify_return_error", "-servername", "localhost", *options, stdin_data: "hi\n")
+    end
+    server.join(5)
+    assert status.success?, out
+    [groups.pop(timeout: 0), out]
+  ensure
+    listener&.close
+    server&.kill
+  end
+
+  # Neither side told of any group.
+  def test_x25519mlkem768_by_default
+    needs_x25519mlkem768
+    assert_equal :X25519MLKEM768, group_from_s_server
+    group, out = group_for_s_client
+    assert_equal :X25519MLKEM768, group, out
+    assert_includes out, "Negotiated TLS1.3 group: X25519MLKEM768"
+  end
+
+  # A key share for x25519 alone, and the other side wants the hybrid
+  # group: only a HelloRetryRequest gets there. In s_client's list, * is
+  # before a group to send a key share for.
+  def test_a_hello_retry_request_for_x25519mlkem768
+    needs_x25519mlkem768
+    config = Pair.client_config(key_share_groups: %i[x25519])
+    assert_equal :X25519MLKEM768, group_from_s_server("-groups", "X25519MLKEM768", config:)
+    group, out = group_for_s_client("-groups", "*X25519:X25519MLKEM768")
+    assert_equal :X25519MLKEM768, group, out
+    assert_includes out, "Negotiated TLS1.3 group: X25519MLKEM768"
+  end
 end
