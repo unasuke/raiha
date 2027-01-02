@@ -159,7 +159,7 @@ module Raiha::Runtime
           handshake = session.handshake
           remote = connection.path.remote
           { alpn: handshake&.alpn || "", quic_version: connection.version.number, cipher_suite: (handshake&.cipher_suite).to_s,
-            remote_address: remote ? address(remote) : "" }
+            group: (handshake&.group).to_s, remote_address: remote ? address(remote) : "" }
         end
 
         # "host:port", the host of IPv6 in brackets.
@@ -190,7 +190,7 @@ module Raiha::Runtime
       # once there is something to write, or once the trace is dropped.
       def qlog_path = @qlog_trace&.path
 
-      # :alpn, :quic_version, :cipher_suite (the IANA name) and
+      # :alpn, :quic_version, :cipher_suite and :group (the IANA names) and
       # :remote_address ("203.0.113.5:54321", "[2001:db8::1]:54321"), a new
       # Hash each time.
       def info = @source.info

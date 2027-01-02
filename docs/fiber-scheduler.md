@@ -127,7 +127,7 @@ end
 | Method | Value |
 | --- | --- |
 | `key` | A String of 32 hex digits, random, that tells this connection from the others of the process. Use it as a Hash key. It is not a connection ID or anything else seen on the wire. |
-| `info` | A new Hash each time: `:alpn` (`"h3"`), `:quic_version` (an Integer, such as `0x00000001`), `:cipher_suite` (the IANA name, such as `"TLS_AES_128_GCM_SHA256"`) and `:remote_address`, the peer on the current path (`"203.0.113.5:54321"`, or `"[2001:db8::1]:54321"` for IPv6). |
+| `info` | A new Hash each time: `:alpn` (`"h3"`), `:quic_version` (an Integer, such as `0x00000001`), `:cipher_suite` (the IANA name, such as `"TLS_AES_128_GCM_SHA256"`), `:group` (the IANA name of the key exchange, `"X25519MLKEM768"` or a classical one such as `"x25519"`) and `:remote_address`, the peer on the current path (`"203.0.113.5:54321"`, or `"[2001:db8::1]:54321"` for IPv6). |
 | `flush_qlog` | Writes the connection's qlog so far to its file and flushes it, then returns `nil`. Without `qlog_dir`, once the connection has closed (the server then closes the file itself after its next turn), or once the trace has been dropped, it does nothing. See [qlog.md](qlog.md). |
 | `qlog_path` | The absolute path of the connection's qlog file, or `nil` without `qlog_dir`, until the trace has opened its file, or once the trace has been dropped. The trace opens its file when it is first written, so after `flush_qlog` it has a path unless the trace has been dropped or has had nothing to write, its Ractor's budget spent ([qlog.md](qlog.md#limits)); a request that came in the turn of the handshake, by 0-RTT, say, may find it `nil` before. The file may have been deleted since. |
 
