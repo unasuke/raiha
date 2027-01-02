@@ -10,11 +10,16 @@
 # for http3. Built with --build-arg RAIHA_STARTUP=rapid_start, its paths
 # start with Rapid Start.
 #
+# raiha-interop runs without bundler, so the gems of Gemfile.lock have to be
+# where RubyGems looks, in the GEM_HOME of the ruby image. Bundler installs
+# there as long as BUNDLE_PATH is not set; with it, the openssl gem that
+# comes with Ruby would be used instead, which has no ML-KEM.
+#
 # iproute2 and ethtool set up the routes through the ns-3 simulator and
 # turn the checksum offload off (run_endpoint.sh).
 
 FROM ruby:4.0-slim AS builder
-ENV LANG=C.UTF-8 BUNDLE_PATH=/usr/local/bundle
+ENV LANG=C.UTF-8
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential libssl-dev pkg-config git \
@@ -28,7 +33,7 @@ RUN bundle config set --local without 'development test' \
 
 FROM ruby:4.0-slim
 ARG RAIHA_STARTUP=
-ENV LANG=C.UTF-8 BUNDLE_PATH=/usr/local/bundle RAIHA_STARTUP=$RAIHA_STARTUP
+ENV LANG=C.UTF-8 RAIHA_STARTUP=$RAIHA_STARTUP
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       libssl3 ca-certificates iproute2 ethtool tcpdump \
