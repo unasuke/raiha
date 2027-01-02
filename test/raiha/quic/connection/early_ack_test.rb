@@ -44,6 +44,16 @@ class RaihaQUICConnectionEarlyAckTest < Minitest::Test
     assert_equal 1, QUIC::Wire::Packet.parse(sent, dcid_length: 8, versions: Raiha::QUIC::Version::SUPPORTED).unmask(keys.header_protection, largest: nil).packet_number
   end
 
+  # Stats counts the early ACKs among what the connection sent.
+  def test_the_stats
+    datagram, = first_initial
+    server = server_connection(early_acks: [self.class.early_ack(0), self.class.early_ack(1)])
+    assert_equal [2, 100], [server.stats.packets_sent, server.stats.bytes_sent]
+    server.receive(datagram, from: CLIENT, now: 0.0)
+    sent = server.transmits(now: 0.0).sum { _1.payload.bytesize }
+    assert_equal 100 + sent, server.stats.bytes_sent
+  end
+
   # An ACK of the early ACK's packet is of one the connection sent; without
   # it, the same is a PROTOCOL_VIOLATION.
   def test_an_ack_of_the_early_ack

@@ -150,8 +150,8 @@ module Raiha::QUIC
     # `early_acks` (EarlyAck) are the packets it acknowledged the client's
     # Initials with, which the connection takes as its own: its Initial
     # packet numbers follow theirs, an ACK of them is of packets it sent,
-    # their bytes count toward the amplification limit, and `tracer` is told
-    # of them first.
+    # their bytes count toward the amplification limit, `stats` counts them,
+    # and `tracer` is told of them first.
     #
     # The client's Initials came in `original_version`, and the Endpoint
     # chose `negotiated_version` for the connection by compatible version
@@ -203,6 +203,13 @@ module Raiha::QUIC
       early_acks.each { |ack| trace_early_ack(ack) }
       @path = Path.new(config:, remote:, validated: address_validated, tracer:)
       @recovery = Recovery.new(role:, config:, path: @path, random:, now:, tracer:)
+      # What Stats counts: the packets and their bytes each way, and when
+      # the handshake completed.
+      @packets_sent = 0
+      @bytes_sent = 0
+      @packets_received = 0
+      @bytes_received = 0
+      @handshake_completed_at = nil #: Float?
       early_acks.each { |ack| take_early_ack(ack) }
       # The paths besides the one in use, being validated or validated, the
       # oldest first, and the one last validated, which the connection goes
@@ -250,13 +257,6 @@ module Raiha::QUIC
       @idle_deadline = nil #: Float?
       @eliciting_since_received = false
       @now = now
-      # What Stats counts: the packets and their bytes each way, and when
-      # the handshake completed.
-      @packets_sent = 0
-      @bytes_sent = 0
-      @packets_received = 0
-      @bytes_received = 0
-      @handshake_completed_at = nil #: Float?
       # Whether the amplification limit of the path, while the client's
       # address is not validated, has stopped a server.
       @amplification_limited = false
@@ -903,6 +903,8 @@ module Raiha::QUIC
       @recovery.on_packet_sent(packet_type: :initial, packet_number: number, sent_bytes: ack.bytes, ack_eliciting: false, in_flight: false,
         duties: [], now: ack.time, ecn: :not_ect)
       @path.datagram_sent(ack.bytes)
+      @packets_sent += 1
+      @bytes_sent += ack.bytes
     end
 
     # Tells the tracer of an Endpoint's packet of only an ACK, as sent when
