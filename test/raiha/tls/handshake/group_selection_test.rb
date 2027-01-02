@@ -93,4 +93,34 @@ class RaihaTLSGroupSelectionTest < Minitest::Test
       refute complete.early_data_accepted
     end
   end
+
+  # The groups in the server's EncryptedExtensions, or nil. The client,
+  # which makes no use of them, completes either way.
+  def encrypted_groups(server:, client:, shares:)
+    config = Pair.client_config(groups: client, key_share_groups: shares)
+    pair = Pair.run(Pair.client(config:), { config: Pair.server_config(groups: server) })
+    assert pair.client.complete? && pair.server.complete?
+    message = pair.server_outputs.grep(TLS::Output::Message).find { |output| output.bytes.getbyte(0) == 8 }
+    TLS::Handshake.parse(message.bytes, registry: Extension::Registry::BUILTIN).extension(10)&.named_group_list
+  end
+
+  # RFC 9846 "Supported Groups": all the server's groups, when it prefers
+  # one to the group in use.
+  def test_supported_groups_in_encrypted_extensions
+    both = %i[x25519 secp256r1]
+    assert_nil encrypted_groups(server: both, client: both, shares: both)
+    assert_nil encrypted_groups(server: %i[secp256r1 x25519], client: both, shares: both)
+    assert_equal [0x001d, 0x0018, 0x0017], encrypted_groups(server: %i[x25519 secp384r1 secp256r1], client: both, shares: %i[secp256r1])
+    # After a HelloRetryRequest as well, for our first group or another.
+    assert_nil encrypted_groups(server: %i[secp256r1], client: both, shares: %i[x25519])
+    assert_equal [0x0018, 0x0017], encrypted_groups(server: %i[secp384r1 secp256r1], client: both, shares: %i[x25519])
+  end
+
+  def test_supported_groups_with_a_hybrid_group
+    needs_mlkem
+    groups = [HYBRID, :x25519]
+    assert_nil encrypted_groups(server: groups, client: groups, shares: groups)
+    assert_nil encrypted_groups(server: groups, client: groups, shares: %i[x25519])
+    assert_equal [0x11ec, 0x001d], encrypted_groups(server: groups, client: %i[x25519], shares: %i[x25519])
+  end
 end

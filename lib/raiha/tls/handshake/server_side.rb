@@ -495,6 +495,12 @@ module Raiha::TLS
         extensions = []
         extensions << Extension::ServerName::EE.new if @server_name
         extensions << Extension::EarlyData::EE.new if @early_data_accepted
+        # RFC 9846 "Supported Groups": a server that has a group it prefers
+        # to the one in use tells the client, for its next connection, all it
+        # has, whether the client offered them or not.
+        unless @group == @config.groups.first
+          extensions << Extension::SupportedGroups.new(named_group_list: @config.group_ids)
+        end
         alpn = @alpn
         extensions << Extension::Alpn.new(protocol_name_list: [alpn]) if alpn
         case (ext = ch.extension(Extension::RecordSizeLimit::TYPE))
